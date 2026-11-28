@@ -133,7 +133,7 @@ ApplicationWindow {
     }
 
     // The window opens at the picture's or the video's shape, as large as
-    // fits in 80% of the screen, and never larger than the picture itself; a
+    // fits in 80% of its monitor, and never larger than the picture itself; a
     // song gets a small square for its cover. Each file that comes after
     // reshapes it the same way, so a tall picture doesn't leave a wide one
     // boxed in its shape. A window given a size other than the one asked for,
@@ -165,11 +165,19 @@ ApplicationWindow {
         width = w
         height = h
     }
+    // The room on the monitor the window opens on. Qt's desktop size spans
+    // every monitor, so with two side by side a window could open wider than
+    // either; Hyprland says which one, and without it the window's own screen
+    // does.
+    function screenRoom() {
+        const room = backend.monitorSize()
+        return room.width > 0 && room.height > 0 ? room : Qt.size(Screen.width, Screen.height)
+    }
     function sizeTo(naturalWidth, naturalHeight) {
         sized = true
         if (managed)
             return
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const room = screenRoom(), maxWidth = room.width * 0.8, maxHeight = room.height * 0.8
         const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight)
         ask(Math.max(minimumWidth, Math.round(naturalWidth * scale)),
             Math.max(minimumHeight, Math.round(naturalHeight * scale)))
@@ -207,7 +215,7 @@ ApplicationWindow {
         sized = true
         if (managed)
             return
-        const side = Math.max(minimumHeight, Math.min(520, Screen.desktopAvailableHeight * 0.6))
+        const side = Math.max(minimumHeight, Math.min(520, screenRoom().height * 0.6))
         ask(side, side)
     }
     // A folder's grid opens as wide as its tiles, up to as many as fit across
@@ -218,7 +226,7 @@ ApplicationWindow {
         if (fullscreen || managed)
             return
         const gap = 8, tile = gridTileSize
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const room = screenRoom(), maxWidth = room.width * 0.8, maxHeight = room.height * 0.8
         const fit = Math.max(1, Math.floor((maxWidth - gap) / (tile + gap)))
         const columns = Math.min(fit, Math.max(1, backend.playlistCount))
         const wide = Math.max(minimumWidth, gap + columns * (tile + gap))
