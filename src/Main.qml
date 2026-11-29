@@ -134,9 +134,9 @@ ApplicationWindow {
 
     // The window opens at the picture's or the video's shape, as large as
     // fits in 80% of its monitor, and never larger than the picture itself; a
-    // song gets a small square for its cover. Each file that comes after
-    // reshapes it the same way, so a tall picture doesn't leave a wide one
-    // boxed in its shape. A window given a size other than the one asked for,
+    // song gets a small square for its cover. The files that come after keep
+    // that size, each fitted inside it, so stepping through a folder doesn't
+    // throw the window about. A window given a size other than the one asked for,
     // by a tiling compositor or by a hand resizing it, keeps that: asked to
     // change, a tiled one would shrink and then snap back.
     property size asked: Qt.size(960, 540)
@@ -184,9 +184,8 @@ ApplicationWindow {
     }
     function sizeToMedia() {
         // A folder's first file, behind its grid, waits until it is picked. A
-        // picture's shape is known only once it's decoded, and changes as
-        // it turns, so a picture fits each time it does.
-        if ((sized && !backend.isPicture) || fullscreen || gridShown || !backend.hasMedia || backend.error !== "")
+        // picture's shape is known only once it's decoded.
+        if (sized || fullscreen || gridShown || !backend.hasMedia || backend.error !== "")
             return
         if (backend.isPicture) {
             // Once it's decoded, out of sight, so the picture shows in the
@@ -280,8 +279,6 @@ ApplicationWindow {
         }
         function onMediaChanged() {
             win.opening = false
-            // Each file takes the window to its own shape.
-            win.sized = false
             // A file opened from elsewhere, Ctrl+O or a drop, shows rather than
             // playing behind the grid; a folder opens its grid again after.
             win.gridShown = false

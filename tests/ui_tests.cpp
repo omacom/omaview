@@ -548,15 +548,19 @@ private slots:
         QCOMPARE(view->property("panX").toDouble(), 0.0);
 
         // Fitted, they step; a turn swaps its shape and the next file is upright.
+        const QSize opened = w->window->size();
         QTest::keyClick(w->window, Qt::Key_Right);
         QCOMPARE(w->backend->fileName(), QString("2-shell.jpg"));
         QTRY_COMPARE(view->property("naturalWidth").toDouble(), 900.0);
-        // The window takes each picture's shape, a tall one after a wide one.
-        QTRY_COMPARE(qRound(w->window->height() * 900.0 / w->window->width()), 1200);
+        QTRY_VERIFY(view->property("ready").toBool());
+        // The window keeps the size the first picture gave it, a tall one
+        // fitted inside a wide one, and through a turn.
+        QCOMPARE(w->window->size(), opened);
         QTest::keyClick(w->window, Qt::Key_R);
         QCOMPARE(w->backend->rotation(), 90);
         QCOMPARE(view->property("turnedWidth").toDouble(), 1200.0);
-        QTRY_COMPARE(qRound(w->window->width() * 900.0 / w->window->height()), 1200);
+        QTest::qWait(300);
+        QCOMPARE(w->window->size(), opened);
         QTest::keyClick(w->window, Qt::Key_Tab);
         QTRY_VERIFY(find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
         shot(w.get(), "11-picture-overlay");
