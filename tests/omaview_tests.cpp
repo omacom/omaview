@@ -817,6 +817,30 @@ private slots:
         backend.close();
     }
 
+    void remembersWherePausedPlaybackWasLeft() {
+        QTemporaryDir state;
+        QVERIFY(ffmpeg(state.path(), {"-f", "lavfi", "-i", "testsrc2=size=64x36:rate=1:duration=360", "-c:v",
+                                      "libx264", "-preset", "ultrafast", "-g", "10", "-pix_fmt", "yuv420p", "long.mkv"}));
+        const QString film = state.filePath("long.mkv");
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({film});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.seekable() && backend.duration() > 0, 10000);
+        backend.seek(120000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.position() > 120000, 10000);
+        // Paused after playing, as a click or Space leaves it: stopping the
+        // player on the first close must not let the second forget the place.
+        backend.pause();
+        QTRY_VERIFY(!backend.playing());
+        const qint64 left = backend.position();
+        backend.close();
+        backend.close();
+        QCOMPARE(Positions(options.positionsPath).lookup(film), left);
+    }
+
     void severalFilesAreThePlaylist() {
         QTemporaryDir state;
         Backend::Options options;
