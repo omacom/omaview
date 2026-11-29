@@ -163,6 +163,9 @@ public:
     Q_INVOKABLE void openDialog();
     // Asks the compositor to give the window this size; false when it can't.
     Q_INVOKABLE bool reshapeWindow(QSize size) { return hyprland::reshape(size); }
+    // The room the window has on the monitor it opens on; empty when the
+    // compositor can't say.
+    Q_INVOKABLE QSize monitorSize() const { return hyprland::focusedMonitor(); }
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();

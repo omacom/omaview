@@ -133,10 +133,10 @@ ApplicationWindow {
     }
 
     // The window opens at the picture's or the video's shape, as large as
-    // fits in 80% of the screen, and never larger than the picture itself; a
-    // song gets a small square for its cover. Each file that comes after
-    // reshapes it the same way, so a tall picture doesn't leave a wide one
-    // boxed in its shape. A window given a size other than the one asked for,
+    // fits in 80% of its monitor, and never larger than the picture itself; a
+    // song gets a small square for its cover. The files that come after keep
+    // that size, each fitted inside it, so stepping through a folder doesn't
+    // throw the window about. A window given a size other than the one asked for,
     // by a tiling compositor or by a hand resizing it, keeps that: asked to
     // change, a tiled one would shrink and then snap back.
     property size asked: Qt.size(960, 540)
@@ -165,20 +165,27 @@ ApplicationWindow {
         width = w
         height = h
     }
+    // The room on the monitor the window opens on. Qt's desktop size spans
+    // every monitor, so with two side by side a window could open wider than
+    // either; Hyprland says which one, and without it the window's own screen
+    // does.
+    function screenRoom() {
+        const room = backend.monitorSize()
+        return room.width > 0 && room.height > 0 ? room : Qt.size(Screen.width, Screen.height)
+    }
     function sizeTo(naturalWidth, naturalHeight) {
         sized = true
         if (managed)
             return
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const room = screenRoom(), maxWidth = room.width * 0.8, maxHeight = room.height * 0.8
         const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight)
         ask(Math.max(minimumWidth, Math.round(naturalWidth * scale)),
             Math.max(minimumHeight, Math.round(naturalHeight * scale)))
     }
     function sizeToMedia() {
         // A folder's first file, behind its grid, waits until it is picked. A
-        // picture's shape is known only once it's decoded, and changes as
-        // it turns, so a picture fits each time it does.
-        if ((sized && !backend.isPicture) || fullscreen || gridShown || !backend.hasMedia || backend.error !== "")
+        // picture's shape is known only once it's decoded.
+        if (sized || fullscreen || gridShown || !backend.hasMedia || backend.error !== "")
             return
         if (backend.isPicture) {
             // Once it's decoded, out of sight, so the picture shows in the
@@ -207,7 +214,7 @@ ApplicationWindow {
         sized = true
         if (managed)
             return
-        const side = Math.max(minimumHeight, Math.min(520, Screen.desktopAvailableHeight * 0.6))
+        const side = Math.max(minimumHeight, Math.min(520, screenRoom().height * 0.6))
         ask(side, side)
     }
     // A folder's grid opens as wide as its tiles, up to as many as fit across
@@ -218,7 +225,7 @@ ApplicationWindow {
         if (fullscreen || managed)
             return
         const gap = 8, tile = gridTileSize
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const room = screenRoom(), maxWidth = room.width * 0.8, maxHeight = room.height * 0.8
         const fit = Math.max(1, Math.floor((maxWidth - gap) / (tile + gap)))
         const columns = Math.min(fit, Math.max(1, backend.playlistCount))
         const wide = Math.max(minimumWidth, gap + columns * (tile + gap))
@@ -272,8 +279,6 @@ ApplicationWindow {
         }
         function onMediaChanged() {
             win.opening = false
-            // Each file takes the window to its own shape.
-            win.sized = false
             // A file opened from elsewhere, Ctrl+O or a drop, shows rather than
             // playing behind the grid; a folder opens its grid again after.
             win.gridShown = false
