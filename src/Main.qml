@@ -443,6 +443,25 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
+        // An item cursor updates when the timer fires, without another
+        // pointer event. Keep this below the controls and picture gestures.
+        MouseArea {
+            id: pointer
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            hoverEnabled: true
+            property bool still: false
+            cursorShape: !backend.hasMedia ? Qt.PointingHandCursor
+                         : still && !win.overlayShown ? Qt.BlankCursor : Qt.ArrowCursor
+            function moved() {
+                still = false
+                stillTimer.restart()
+            }
+            onEntered: moved()
+            onPositionChanged: moved()
+        }
+        Timer { id: stillTimer; interval: 1000; onTriggered: pointer.still = true }
+
         // Kept until the first file, so a window with nothing to play never
         // starts Qt Multimedia's FFmpeg backend.
         Loader {
@@ -657,16 +676,6 @@ ApplicationWindow {
                 win.showLevel(false)
             }
         }
-        // The pointer hides after a second of stillness.
-        HoverHandler {
-            id: pointer
-            property bool still: false
-            cursorShape: !backend.hasMedia ? Qt.PointingHandCursor
-                         : still && !win.overlayShown ? Qt.BlankCursor : Qt.ArrowCursor
-            onPointChanged: { still = false; stillTimer.restart() }
-        }
-        Timer { id: stillTimer; interval: 1000; onTriggered: pointer.still = true }
-
         DropArea {
             anchors.fill: parent
             onDropped: drop => {

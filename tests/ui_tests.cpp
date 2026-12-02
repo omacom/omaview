@@ -208,6 +208,31 @@ private slots:
         close(w);
     }
 
+    void cursorHidesAgainAfterMovingWithControlsHidden() {
+        auto w = open(m_dir.filePath("cursor"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->backend->open({m_clip});
+        QTRY_VERIFY(w->backend->hasVideo());
+
+        const QPoint center(w->window->width() / 2, w->window->height() / 2);
+        QTest::mouseMove(w->window, center);
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QVERIFY(!w->window->property("overlayShown").toBool());
+        for (const QPoint &offset : {QPoint(20, 0), QPoint(40, 0)}) {
+            QTest::mouseMove(w->window, center + offset);
+            QCOMPARE(w->window->cursor().shape(), Qt::ArrowCursor);
+            QTRY_COMPARE_WITH_TIMEOUT(w->window->cursor().shape(), Qt::BlankCursor, 2000);
+        }
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QVERIFY(w->window->property("overlayShown").toBool());
+        QTRY_COMPARE(w->window->cursor().shape(), Qt::ArrowCursor);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void playsAndAnswersTheKeyboard() {
         auto w = open(m_dir.filePath("play"));
         QVERIFY(w->window);
