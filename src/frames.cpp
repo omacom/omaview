@@ -150,16 +150,16 @@ bool savePng(const QImage &image, const QString &path, QString *error) {
     return true;
 }
 
-bool copyWithWlCopy(const QByteArray &png) {
+bool copyWithWlCopy(const QByteArray &data, const QString &mimeType) {
     const QString tool = probe::toolPath("wl-copy");
     if (tool.isEmpty() || qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
         return false;
     // wl-copy forks a server that holds the clipboard and returns at once.
     QProcess process;
-    process.start(tool, {"--type", "image/png"});
+    process.start(tool, {"--type", mimeType});
     if (!process.waitForStarted(2000))
         return false;
-    process.write(png);
+    process.write(data);
     process.closeWriteChannel();
     return process.waitForFinished(5000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
