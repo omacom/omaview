@@ -2,6 +2,7 @@
 // ffmpeg, offscreen, and fails on any QML warning. With OMAVIEW_SHOTS set to
 // a directory, it also saves what the window looked like at each step.
 
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QMediaPlayer>
@@ -586,9 +587,11 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_Y);
         QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
                      QString("Copied the file name"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("1-harbour.png"));
         QTest::keyClick(w->window, Qt::Key_Y, Qt::ShiftModifier);
         QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
                      QString("Copied the path"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), w->backend->source().toLocalFile());
 
         // Ctrl+M: every file in the folder, the one shown picked; the arrows
         // move, Ctrl++ makes the tiles bigger, and Enter opens one.

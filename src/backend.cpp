@@ -1553,10 +1553,19 @@ void Backend::copyName(bool fullPath) {
     const QString text = fullPath && m_source.isLocalFile() ? m_source.toLocalFile()
                        : fullPath                           ? m_source.toString()
                                                             : fileName();
-    // Without wl-copy, Qt's clipboard holds it while the app runs.
-    if (!frames::copyWithWlCopy(text.toUtf8(), QStringLiteral("text/plain;charset=utf-8")))
-        QGuiApplication::clipboard()->setText(text);
-    emit notice(fullPath ? tr("Copied the path") : tr("Copied the file name"));
+    // wl-copy can take a moment, so it runs in a worker, as copy() does.
+    QPointer<Backend> self(this);
+    (void)QtConcurrent::run([self, text, fullPath] {
+        QEventLoopLocker keepRunning;
+        const bool copied = frames::copyWithWlCopy(text.toUtf8(), QStringLiteral("text/plain;charset=utf-8"));
+        QMetaObject::invokeMethod(qApp, [self, text, fullPath, copied] {
+            // Without wl-copy, Qt's clipboard holds it while the app runs.
+            if (!copied)
+                QGuiApplication::clipboard()->setText(text);
+            if (self)
+                emit self->notice(fullPath ? tr("Copied the path") : tr("Copied the file name"));
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Backend::print() {
