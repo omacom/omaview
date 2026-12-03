@@ -83,6 +83,7 @@ ApplicationWindow {
         { keys: "F", action: qsTr("Fullscreen") },
         { keys: "I", action: qsTr("What's in the file") },
         { keys: "Ctrl+C", action: qsTr("Copy the picture or the frame") },
+        { keys: "Y  Shift+Y", action: qsTr("Copy the file name or the full path") },
         { keys: "Delete", action: qsTr("Move to the Trash") },
         { keys: "Ctrl+Z", action: qsTr("Bring back from the Trash") },
         { keys: "Ctrl+O", action: qsTr("Open files") },
@@ -404,6 +405,8 @@ ApplicationWindow {
     Shortcut { sequences: ["Return", "Enter"]; enabled: backend.ended && backend.nextName !== ""; onActivated: backend.next() }
     Shortcut { sequence: "I"; enabled: backend.hasMedia; onActivated: infoCard.opened ? infoCard.close() : infoCard.open() }
     Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: backend.copy() }
+    Shortcut { sequence: "Y"; enabled: backend.hasMedia; onActivated: backend.copyName(false) }
+    Shortcut { sequence: "Shift+Y"; enabled: backend.hasMedia; onActivated: backend.copyName(true) }
     Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: backend.saveFrame() }
     Shortcut { sequence: "Ctrl+P"; enabled: win.picture; onActivated: backend.print() }
     Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: backend.edit() }

@@ -582,6 +582,14 @@ private slots:
         QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
                      QString("Copied the picture"));
 
+        // Y copies the file's name and Shift+Y its path.
+        QTest::keyClick(w->window, Qt::Key_Y);
+        QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
+                     QString("Copied the file name"));
+        QTest::keyClick(w->window, Qt::Key_Y, Qt::ShiftModifier);
+        QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
+                     QString("Copied the path"));
+
         // Ctrl+M: every file in the folder, the one shown picked; the arrows
         // move, Ctrl++ makes the tiles bigger, and Enter opens one.
         QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier);

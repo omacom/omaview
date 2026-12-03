@@ -1547,6 +1547,18 @@ void Backend::copy() {
     });
 }
 
+void Backend::copyName(bool fullPath) {
+    if (m_source.isEmpty())
+        return;
+    const QString text = fullPath && m_source.isLocalFile() ? m_source.toLocalFile()
+                       : fullPath                           ? m_source.toString()
+                                                            : fileName();
+    // Without wl-copy, Qt's clipboard holds it while the app runs.
+    if (!frames::copyWithWlCopy(text.toUtf8(), QStringLiteral("text/plain;charset=utf-8")))
+        QGuiApplication::clipboard()->setText(text);
+    emit notice(fullPath ? tr("Copied the path") : tr("Copied the file name"));
+}
+
 void Backend::print() {
     if (!m_picture || !m_source.isLocalFile() || m_problem != Problem::None)
         return;
