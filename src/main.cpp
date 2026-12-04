@@ -35,6 +35,7 @@ int main(int argc, char *argv[]) {
     if (command || help)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+    qputenv("QT_QPA_PLATFORMTHEME", "generic");
     QGuiApplication app(argc, argv);
     app.setApplicationName("omaview");
 
