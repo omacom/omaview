@@ -785,6 +785,26 @@ private slots:
         english.close();
     }
 
+    void theBackdropIsRemembered() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            QCOMPARE(backend.backdrop(), QString("checker"));
+            backend.toggleBackdrop();
+            QCOMPARE(backend.backdrop(), QString("white"));
+            backend.flush();
+            QCOMPARE(Positions(options.positionsPath).preferences().value("backdrop").toString(), QString("white"));
+        }
+        Backend backend(options);
+        QCOMPARE(backend.backdrop(), QString("white"));
+        backend.toggleBackdrop();
+        QCOMPARE(backend.backdrop(), QString("checker"));
+    }
+
     void resumesWhereItWasLeft() {
         QTemporaryDir state;
         // Six minutes, at a frame a second, so it is quick to make.

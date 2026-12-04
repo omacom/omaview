@@ -49,6 +49,7 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `←` `→` `↑` `↓` / drag | Move around, zoomed in |
 | `R` `Shift+R` | Turn right or left (the file isn't changed) |
 | `Space` | Pause or play an animation |
+| `B` | White or checkerboard behind a see-through picture |
 | `Ctrl+P` | Print, to the default printer |
 | `E` | Edit in Omasnap |
 
@@ -89,7 +90,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 
 ## What it remembers
 
-Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, and the subtitle and audio languages you last picked. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.
+Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, the subtitle and audio languages you last picked, and whether a see-through picture shows over the checkerboard or white. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.
 
 Subtitles start off unless the film speaks a language other than yours and has subtitles in yours. Files beside the video named after it (`movie.srt`, `movie.en.srt`, `.vtt`, `.ass`) are offered too. Bitmap subtitle tracks (PGS, VobSub) aren't shown, and the info card says so.
 

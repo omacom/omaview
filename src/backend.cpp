@@ -147,6 +147,7 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    m_backdrop = m_preferences.value("backdrop").toString() == "white" ? "white" : "checker";
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -1376,6 +1377,12 @@ void Backend::toggleMute() {
     applyVolume();
     setPreference("muted", m_muted);
     emit volumeChanged();
+}
+
+void Backend::toggleBackdrop() {
+    m_backdrop = m_backdrop == "white" ? "checker" : "white";
+    setPreference("backdrop", m_backdrop);
+    emit backdropChanged();
 }
 
 void Backend::cycleSubtitles() {

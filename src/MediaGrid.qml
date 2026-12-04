@@ -13,10 +13,10 @@ FocusScope {
     signal closed()
 
 
-    // Takes every key but the window's Ctrl ones, fullscreen and quit, so
-    // the player's keys don't act on the file behind.
+    // Takes every key but the window's Ctrl ones, fullscreen, quit and the
+    // backdrop key, so the player's keys don't act on the file behind.
     Keys.onShortcutOverride: event => {
-        event.accepted = !(event.modifiers & Qt.ControlModifier) && event.key !== Qt.Key_F && event.key !== Qt.Key_Q
+        event.accepted = !(event.modifiers & Qt.ControlModifier) && event.key !== Qt.Key_F && event.key !== Qt.Key_Q && event.key !== Qt.Key_B
     }
 
     Rectangle {
@@ -117,7 +117,18 @@ FocusScope {
                 radius: Math.min(4, theme.radius)
                 clip: true
 
+                // The chosen backdrop shows here too, so an SVG reads in the
+                // grid as it does in the window; the ready gate keeps the
+                // placeholder from flashing white before the picture.
+                Rectangle {
+                    objectName: "gridBackdrop"
+                    anchors.fill: parent
+                    radius: frame.radius
+                    color: "white"
+                    visible: backend.backdrop === "white" && tile.kind === "picture" && poster.status === Image.Ready
+                }
                 Image {
+                    id: poster
                     anchors.fill: parent
                     visible: tile.kind !== "audio"
                     source: tile.kind === "audio" ? "" : "image://thumbnail/" + tile.address

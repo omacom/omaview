@@ -14,6 +14,7 @@ Item {
     property bool animated: false
     property bool vector: false
     property bool transparent: false
+    property string backdrop: "checker"
     // An SVG's own size, which decoding it at the size shown can't give.
     property size vectorSize
     property int turn: 0
@@ -89,13 +90,20 @@ Item {
         rotation: view.turn
 
         // What's see-through shows as a dark checkerboard, so a black logo
-        // on a transparent background doesn't vanish into the letterbox.
+        // on a transparent background doesn't vanish into the letterbox; B
+        // puts white behind it instead.
         Image {
             anchors.fill: parent
-            visible: view.transparent && view.ready
+            visible: view.transparent && view.ready && view.backdrop !== "white"
             source: "qrc:/checker.svg"
             fillMode: Image.Tile
             smooth: false
+        }
+        Rectangle {
+            objectName: "whiteBackdrop"
+            anchors.fill: parent
+            color: "white"
+            visible: view.transparent && view.ready && view.backdrop === "white"
         }
         Loader {
             id: loader

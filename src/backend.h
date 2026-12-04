@@ -47,6 +47,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool animated READ animated NOTIFY pictureChanged)
     Q_PROPERTY(bool vector READ vector NOTIFY pictureChanged)
     Q_PROPERTY(bool transparent READ transparent NOTIFY pictureChanged)
+    Q_PROPERTY(QString backdrop READ backdrop NOTIFY backdropChanged)
     Q_PROPERTY(int rotation READ rotation NOTIFY rotationChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY mediaChanged)
     Q_PROPERTY(QString title READ title NOTIFY metadataChanged)
@@ -109,6 +110,7 @@ public:
     bool animated() const { return m_pictureInfo.animated; }
     bool vector() const { return m_pictureInfo.vector; }
     bool transparent() const { return m_pictureInfo.transparent; }
+    QString backdrop() const { return m_backdrop; }
     int rotation() const { return m_rotation; }
     QString fileName() const;
     QString filePath() const { return m_source.isLocalFile() ? m_source.toLocalFile() : QString(); }
@@ -198,6 +200,8 @@ public:
     // Turns the picture as it shows, by quarter turns; the file is never
     // changed.
     Q_INVOKABLE void rotate(int degrees);
+    // What's behind a see-through picture: the checkerboard, or white.
+    Q_INVOKABLE void toggleBackdrop();
     // Sends the picture, turned as it shows, to the default printer.
     Q_INVOKABLE void print();
     // Moves the file shown to the Trash and shows the next; undoTrash() puts
@@ -251,6 +255,7 @@ signals:
     void playlistChanged();
     void previewsChanged();
     void pictureChanged();
+    void backdropChanged();
     void rotationChanged();
     // A short message for the on-screen display: what an action did.
     void notice(const QString &text);
@@ -340,6 +345,8 @@ private:
     QSet<QString> m_changedPreferences;
     QTimer m_preferenceTimer;
     QThreadPool m_writer;  // one thread, so writes land in order
+
+    QString m_backdrop = "checker";
 
     QString m_title;
     QString m_artist;

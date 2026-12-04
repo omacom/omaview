@@ -33,7 +33,7 @@ A picture never starts the video engine. The backend reads its header in a worke
 - **Arrows step.** Fitted, **← →** (and **PgUp/PgDn**, **N/P**) go to the previous and next file, **Home/End** to the first and last. In a video the same arrows seek: the keys mean what fits what's shown.
 - **R / Shift+R** turn it a quarter right or left, as it shows; the file is never changed, and the next picture comes upright.
 - **Animated** GIF and WebP play; **Space** pauses them.
-- What's see-through shows over a dark checkerboard, so a black logo doesn't vanish into the letterbox.
+- What's see-through shows over a dark checkerboard, so a black logo doesn't vanish into the letterbox; **B** puts white behind it instead, and remembers the choice.
 - **I** shows the format, dimensions and megapixels, size, frames, and what the camera wrote: when it was taken, the camera, the lens, and the exposure (shutter, aperture, ISO, focal length as 35 mm).
 - **Ctrl+C** copies it as it shows, turned, as PNG through `wl-copy`. **Ctrl+P** prints it to the default printer through `lp`, as Omarchy's imv binding did. **E** opens it in Omasnap, and a picture changed on disk while it's shown, as an editor saves it, is shown again once the writing settles.
 - **Delete** moves the file shown, picture or video, to the Trash (the freedesktop one, through Qt) and shows the next; **Ctrl+Z** puts it back where it was. It doesn't ask first: the Trash and Ctrl+Z are the safety, as Omarchy's imv binding had it.
@@ -80,9 +80,10 @@ The letterbox around the picture is black whatever the theme, as every player's 
 
 - **Loop.** **R** plays a video or song over and over (`QMediaPlayer::setLoops`), and every file after it, until pressed again; the controls show it lit.
 - **Volume past 100%.** Qt's output stops at the file's own level, so ↑ goes on to 150% by raising the stream's own volume in PipeWire (`pw-dump` finds the stream by the process, `wpctl set-volume` sets it), and sets it back once it isn't needed. WirePlumber gives a stream the volume it last had, so it is set once at the first play whatever it is. Without `wpctl`, the volume stops at 100%.
-- **The grid.** **Ctrl+M** shows every file in the playlist as a tile, the one shown picked, at once, with each tile's picture filling in as a pool of workers decodes it: a picture read at just the size it shows, a video's frame three seconds in from ffmpeg, cached beside the previews. The pick follows the pointer as it moves and the arrows while they're used, each taking over from the other (only a move on screen counts, so tiles the keys scroll under a resting pointer don't take the pick back); Enter or a click opens it, Esc goes back, and **Ctrl++**/**Ctrl+−** change the tiles' size. A picked video flips through ten frames spread across it, one every 0.4 s, after a moment's pause so a pointer passing over doesn't start each one: a silent overview of the whole video rather than its first seconds, with no player started. The frames come from ten ffmpeg seeks run side by side (in a video over a minute, each takes the nearest keyframe, a third of a second for all ten in a six-hour 4K file), cached as one strip, and started for each video behind its poster, so they're usually ready before it's picked.
+- **The grid.** **Ctrl+M** shows every file in the playlist as a tile, the one shown picked, at once, with each tile's picture filling in as a pool of workers decodes it: a picture read at just the size it shows, a video's frame three seconds in from ffmpeg, cached beside the previews. The pick follows the pointer as it moves and the arrows while they're used, each taking over from the other (only a move on screen counts, so tiles the keys scroll under a resting pointer don't take the pick back); Enter or a click opens it, Esc goes back, and **Ctrl++**/**Ctrl+−** change the tiles' size. A picked video flips through ten frames spread across it, one every 0.4 s, after a moment's pause so a pointer passing over doesn't start each one: a silent overview of the whole video rather than its first seconds, with no player started. The frames come from ten ffmpeg seeks run side by side (in a video over a minute, each takes the nearest keyframe, a third of a second for all ten in a six-hour 4K file), cached as one strip, and started for each video behind its poster, so they're usually ready before it's picked. A see-through picture shows over the chosen backdrop there too, and B switches it while the grid is up.
 - **Where you stopped.** Closing a file longer than five minutes before its last 5% remembers the position, keyed by path, size and modification time, in `~/.local/state/omaview/positions.json`. Several windows can be open at once, so a write takes a lock file, rereads, changes only its own entry and replaces the file atomically; the file keeps the 500 most recent entries. Opening it again resumes a few seconds earlier, without a word; **Home** starts over. Finishing it forgets the position. The file holds paths and numbers, never anything from the video.
 - **Volume, mute and the last subtitle and audio language picked**, so a person who always wants English subtitles gets them on the next film.
+- **The backdrop.** Whether a see-through picture shows over the checkerboard or on white, so black line art can be read on either.
 
 ### Taking a picture out
 
@@ -112,6 +113,7 @@ The letterbox around the picture is black whatever the theme, as every player's 
 | F / Esc | Fullscreen / leave fullscreen or put the overlay away |
 | N / P | Next, previous file in the folder |
 | I | What's in the file |
+| B | White or checkerboard behind a see-through picture |
 | Ctrl+Shift+C / Ctrl+S | Copy frame / save frame |
 | E | Trim in Omacut |
 | Ctrl+O | Open files |

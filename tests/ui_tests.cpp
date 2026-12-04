@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QMediaPlayer>
+#include <QMetaObject>
 #include <QPainter>
 #include <QVideoFrame>
 #include <QProcess>
@@ -568,6 +569,17 @@ private slots:
         QCOMPARE(w->backend->rotation(), 0);
         QTRY_VERIFY(w->backend->vector() && w->backend->transparent());
         QTRY_VERIFY(view->property("ready").toBool());
+        // B puts white behind it, and back to the checkerboard.
+        auto *whiteBackdrop = find<QQuickItem>(w.get(), "whiteBackdrop");
+        QVERIFY(!whiteBackdrop->isVisible());
+        shot(w.get(), "picture-checker");
+        QTest::keyClick(w->window, Qt::Key_B);
+        QTRY_VERIFY(whiteBackdrop->isVisible());
+        QTRY_COMPARE(w->backend->backdrop(), QString("white"));
+        shot(w.get(), "picture-white");
+        QTest::keyClick(w->window, Qt::Key_B);
+        QTRY_VERIFY(!whiteBackdrop->isVisible());
+        QTRY_COMPARE(w->backend->backdrop(), QString("checker"));
         QTest::keyClick(w->window, Qt::Key_Left);
         QCOMPARE(w->backend->fileName(), QString("3-blink.gif"));
         QTRY_VERIFY(w->backend->animated());
@@ -576,6 +588,14 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_Home);
         QCOMPARE(w->backend->fileName(), QString("1-harbour.png"));
         QVERIFY(!view->property("paused").toBool());
+
+        // The grid shows the same white behind a see-through tile.
+        QTest::keyClick(w->window, Qt::Key_End);
+        QTRY_COMPARE(w->backend->fileName(), QString("4-mark.svg"));
+        QTest::keyClick(w->window, Qt::Key_B);
+        QTRY_COMPARE(w->backend->backdrop(), QString("white"));
+        QTest::keyClick(w->window, Qt::Key_Home);
+        QTRY_COMPARE(w->backend->playlistIndex(), 0);
 
         // What comes of something asked for shows a moment in the middle.
         QTest::keyClick(w->window, Qt::Key_C, Qt::ControlModifier);
@@ -589,6 +609,22 @@ private slots:
         auto *grid = find<QQuickItem>(w.get(), "gridView");
         QTRY_COMPARE(grid->property("count").toInt(), 4);
         QCOMPARE(grid->property("currentIndex").toInt(), 0);
+        // The see-through tile shows over white, as the picture does.
+        QQuickItem *markTile = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(grid, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, markTile), Q_ARG(int, 3)));
+        QVERIFY(markTile);
+        QQuickItem *gridBackdrop = findItem(markTile, "gridBackdrop");
+        QTRY_VERIFY(gridBackdrop && gridBackdrop->isVisible());
+        QCOMPARE(gridBackdrop->property("color").value<QColor>(), QColor("white"));
+
+        // B switches it from the grid too, every tile at once.
+        QTest::keyClick(w->window, Qt::Key_B);
+        QTRY_COMPARE(w->backend->backdrop(), QString("checker"));
+        QTRY_VERIFY(!gridBackdrop->isVisible());
+        QTest::keyClick(w->window, Qt::Key_B);
+        QTRY_COMPARE(w->backend->backdrop(), QString("white"));
+        QTRY_VERIFY(gridBackdrop->isVisible());
+
         const double tiles = w->window->property("gridTileSize").toDouble();
         QTest::keyClick(w->window, Qt::Key_Equal, Qt::ControlModifier);
         QVERIFY(w->window->property("gridTileSize").toDouble() > tiles);
