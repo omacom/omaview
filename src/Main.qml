@@ -165,11 +165,18 @@ ApplicationWindow {
         width = w
         height = h
     }
+    // The screen the window is on, not the whole desktop. On Wayland,
+    // desktopAvailableWidth spans every monitor laid side by side, so a window
+    // on one of two 1920 screens measures 3840 across and opens twice too wide.
+    // The smaller of the two is the window's own screen either way, and a
+    // compositor that keeps a panel's space out of the desktop keeps that too.
+    readonly property real screenWidth: Math.min(Screen.width, Screen.desktopAvailableWidth)
+    readonly property real screenHeight: Math.min(Screen.height, Screen.desktopAvailableHeight)
     function sizeTo(naturalWidth, naturalHeight) {
         sized = true
         if (managed)
             return
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const maxWidth = screenWidth * 0.8, maxHeight = screenHeight * 0.8
         const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight)
         ask(Math.max(minimumWidth, Math.round(naturalWidth * scale)),
             Math.max(minimumHeight, Math.round(naturalHeight * scale)))
@@ -207,7 +214,7 @@ ApplicationWindow {
         sized = true
         if (managed)
             return
-        const side = Math.max(minimumHeight, Math.min(520, Screen.desktopAvailableHeight * 0.6))
+        const side = Math.max(minimumHeight, Math.min(520, screenHeight * 0.6))
         ask(side, side)
     }
     // A folder's grid opens as wide as its tiles, up to as many as fit across
@@ -218,7 +225,7 @@ ApplicationWindow {
         if (fullscreen || managed)
             return
         const gap = 8, tile = gridTileSize
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const maxWidth = screenWidth * 0.8, maxHeight = screenHeight * 0.8
         const fit = Math.max(1, Math.floor((maxWidth - gap) / (tile + gap)))
         const columns = Math.min(fit, Math.max(1, backend.playlistCount))
         const wide = Math.max(minimumWidth, gap + columns * (tile + gap))
