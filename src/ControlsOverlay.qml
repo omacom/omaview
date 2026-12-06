@@ -17,6 +17,7 @@ Item {
     // audio track another 180, with room to spare for a wider font.
     readonly property bool roomy: width >= 900
     readonly property bool medium: width >= 720
+    readonly property bool interacting: overlayTimeline.dragging || volumeArea.pressed
 
     Rectangle {
         anchors.left: parent.left
@@ -88,6 +89,7 @@ Item {
         spacing: 12
 
         Timeline {
+            id: overlayTimeline
             visible: !backend.isPicture
             expanded: true
             Layout.fillWidth: true
@@ -214,6 +216,7 @@ Item {
                     }
                 }
                 MouseArea {
+                    id: volumeArea
                     anchors.fill: parent
                     preventStealing: true
                     function set(x) { backend.setVolume(Math.max(0, Math.min(1, x / width)) * backend.maxVolume) }

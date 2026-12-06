@@ -243,7 +243,6 @@ private slots:
         QVERIFY(!line->isVisible());
         w->window->showNormal();
         QTRY_VERIFY(line->isVisible());
-        w->window->setProperty("overlayShown", true);
 
         // Speed and volume say what they became.
         auto *levelValue = find<QQuickItem>(w.get(), "levelValue");
@@ -298,9 +297,11 @@ private slots:
         QVERIFY(w->backend->position() < stepped);
         QVERIFY(stepped - w->backend->position() <= 60);
 
-        // The controls show from the start; Esc puts them away, and Tab
-        // brings them back.
+        // Controls start hidden; Tab pins them, Esc puts them away, and Tab
+        // toggles them back.
         auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+        QTest::keyClick(w->window, Qt::Key_Tab);
         QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
         QTRY_COMPARE(overlay->property("item").value<QQuickItem *>()->opacity(), 1.0);
         shot(w.get(), "2-overlay");
@@ -561,6 +562,7 @@ private slots:
         QTRY_VERIFY(find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
         shot(w.get(), "11-picture-overlay");
         QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY(!find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
 
         // An animation pauses on Space; End and Home go to the last and first.
         QTest::keyClick(w->window, Qt::Key_End);
@@ -759,6 +761,60 @@ private slots:
         w->backend->pause();
         QTest::qWait(300);
         shot(w.get(), "bare");
+        close(w);
+    }
+
+    void controlsShowOnInteractionAndHideWhenIdle() {
+        auto w = open(m_dir.filePath("idle-overlay"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->window->setProperty("overlayIdleTimeout", 250);
+        w->window->setProperty("overlayLeaveDelay", 80);
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(w->window->property("sized").toBool() && w->window->height() == 360, 5000);
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        QVERIFY(overlay);
+        // 1. Controls stay hidden when opening a video.
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+
+        // 2. Moving the mouse in the middle deadzone does not pop up controls.
+        const QPoint middle(w->window->width() / 2, w->window->height() / 2);
+        QTest::mouseMove(w->window, middle);
+        QTest::qWait(100);
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+
+        // 3. Keyboard shortcuts use the small OSD and do not pop up controls.
+        QTest::keyClick(w->window, Qt::Key_Right);
+        QTest::qWait(100);
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+
+        // 4. Moving into the bottom control zone reveals the overlay, and
+        // returning to the middle deadzone fades it out and unloads it.
+        QTest::mouseMove(w->window, QPoint(w->window->width() / 2, w->window->height() - 20));
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QTest::mouseMove(w->window, middle);
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("item").value<QQuickItem *>(), 2000);
+
+        // 5. Moving into the top control zone reveals the overlay, and going
+        // idle inside the zone also fades it out.
+        QTest::mouseMove(w->window, QPoint(w->window->width() / 2, 20));
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("item").value<QQuickItem *>(), 2000);
+
+        // 6. Tab pins the overlay regardless of pointer position; Esc hides it.
+        QTest::mouseMove(w->window, middle);
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QTest::qWait(400);
+        QVERIFY(overlay->property("item").value<QQuickItem *>());
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("item").value<QQuickItem *>(), 2000);
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
 

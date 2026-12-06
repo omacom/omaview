@@ -35,9 +35,18 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool fullscreen: visibility === Window.FullScreen
-    // The controls show from the start; Tab hides them and brings them back,
-    // and they stay as they were from one file to the next.
-    property bool overlayShown: true
+    // Bare by default: controls reveal when the pointer enters the top or
+    // bottom control zone, fade out when leaving or idle, and pin with Tab.
+    property bool overlayShown: false
+    property bool overlayPinned: false
+    property int overlayIdleTimeout: 1200
+    property int overlayLeaveDelay: 250
+    readonly property bool overlayVisible: overlayShown && backend.hasMedia && !gridShown
+    function isControlZone(y) {
+        return y <= Math.min(80, root.height * 0.16)
+            || y >= root.height - Math.min(120, root.height * 0.25)
+    }
+    readonly property bool inControlZone: pointer.hovered && isControlZone(pointer.point.position.y)
     property bool gridShown: false
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
@@ -102,6 +111,49 @@ ApplicationWindow {
             showNormal()
         else
             showFullScreen()
+    }
+
+    function revealOverlay() {
+        if (!backend.hasMedia || gridShown || infoCard.opened || help.opened)
+            return
+        leaveTimer.stop()
+        overlayShown = true
+        if (!overlayPinned)
+            overlayIdleTimer.restart()
+    }
+    function hideOverlay() {
+        leaveTimer.stop()
+        overlayIdleTimer.stop()
+        overlayPinned = false
+        overlayShown = false
+    }
+    function toggleOverlay() {
+        if (overlayShown) {
+            hideOverlay()
+        } else if (backend.hasMedia && !gridShown) {
+            leaveTimer.stop()
+            overlayIdleTimer.stop()
+            overlayPinned = true
+            overlayShown = true
+        }
+    }
+    Timer {
+        id: leaveTimer
+        interval: win.overlayLeaveDelay
+        onTriggered: {
+            if (win.overlayPinned || win.inControlZone || (controls.item && controls.item.interacting))
+                return
+            win.overlayShown = false
+        }
+    }
+    Timer {
+        id: overlayIdleTimer
+        interval: win.overlayIdleTimeout
+        onTriggered: {
+            if (win.overlayPinned || (controls.item && controls.item.interacting))
+                return
+            win.overlayShown = false
+        }
     }
 
     // The corner shows for a moment whenever something changes.
@@ -388,13 +440,13 @@ ApplicationWindow {
         enabled: win.playable
         onActivated: backend.cycleAudio()
     }
-    Shortcut { sequence: "Tab"; onActivated: win.overlayShown = !win.overlayShown }
+    Shortcut { sequence: "Tab"; onActivated: win.toggleOverlay() }
     Shortcut { sequence: "F"; onActivated: win.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
         onActivated: {
             if (win.overlayShown)
-                win.overlayShown = false
+                win.hideOverlay()
             else if (win.fullscreen)
                 win.showNormal()
         }
@@ -657,13 +709,35 @@ ApplicationWindow {
                 win.showLevel(false)
             }
         }
-        // The pointer hides after a second of stillness.
+        // The pointer hides after a second of stillness. Moving into the top
+        // or bottom control zone reveals the overlay; the middle is a deadzone.
         HoverHandler {
             id: pointer
             property bool still: false
+            property point lastPoint: Qt.point(-1, -1)
             cursorShape: !backend.hasMedia ? Qt.PointingHandCursor
-                         : still && !win.overlayShown ? Qt.BlankCursor : Qt.ArrowCursor
-            onPointChanged: { still = false; stillTimer.restart() }
+                         : still && !win.overlayVisible ? Qt.BlankCursor : Qt.ArrowCursor
+            onPointChanged: {
+                const pos = point.position
+                if (lastPoint.x < 0) {
+                    lastPoint = pos
+                    return
+                }
+                if (Math.abs(pos.x - lastPoint.x) + Math.abs(pos.y - lastPoint.y) < 2)
+                    return
+                lastPoint = pos
+                still = false
+                stillTimer.restart()
+                if (win.isControlZone(pos.y)) {
+                    win.revealOverlay()
+                } else if (win.overlayShown && !win.overlayPinned && !leaveTimer.running) {
+                    leaveTimer.restart()
+                }
+            }
+            onHoveredChanged: {
+                if (!hovered && win.overlayShown && !win.overlayPinned)
+                    leaveTimer.restart()
+            }
         }
         Timer { id: stillTimer; interval: 1000; onTriggered: pointer.still = true }
 
@@ -677,37 +751,16 @@ ApplicationWindow {
             }
         }
 
-        // The thin line, which grows into a timeline when the pointer comes
-        // to the bottom edge or a key seeks. Fullscreen, there's no line, only
-        // the timeline when the pointer comes.
-        Item {
-            id: bottomEdge
-            visible: win.playable && !win.overlayShown
+        // The thin progress line along the bottom edge during bare playback
+        // (hidden in fullscreen); moving to the bottom zone reveals the full controls.
+        Timeline {
+            id: bareTimeline
+            objectName: "progressLine"
+            visible: win.playable && !win.overlayVisible && !win.fullscreen
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 40
-            HoverHandler { id: edgeHover }
-            Rectangle {
-                anchors.fill: parent
-                visible: bareTimeline.expanded
-                gradient: Gradient {
-                    GradientStop { position: 0; color: "transparent" }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.6) }
-                }
-            }
-            Timeline {
-                id: bareTimeline
-                objectName: "progressLine"
-                visible: expanded || !win.fullscreen
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: expanded ? 16 : 0
-                anchors.rightMargin: expanded ? 16 : 0
-                anchors.bottomMargin: expanded ? 6 : 0
-                expanded: edgeHover.hovered
-            }
+            expanded: false
         }
 
         // The corner: playing or paused, the time, the file; for a picture,
@@ -717,7 +770,7 @@ ApplicationWindow {
             objectName: "cornerOsd"
             property bool shown: false
             visible: opacity > 0
-            opacity: shown && backend.hasMedia && !win.overlayShown ? 1 : 0
+            opacity: shown && backend.hasMedia && !win.overlayVisible ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 180 } }
             x: win.rightToLeft ? parent.width - width - 20 : 20
             y: 20
@@ -819,22 +872,34 @@ ApplicationWindow {
         }
         Timer { id: levelTimer; interval: 2000; onTriggered: levelOsd.shown = false }
 
-        // Made only while it shows, so its clock and timeline cost nothing
-        // during bare playback.
+        // Made only while it shows (or fades out), so its clock and timeline
+        // cost nothing during bare playback.
         Loader {
             id: controls
             objectName: "overlay"
             anchors.fill: parent
-            active: win.overlayShown && backend.hasMedia
+            opacity: win.overlayVisible ? 1 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: win.overlayVisible ? 160 : 220
+                    easing.type: Easing.OutCubic
+                }
+            }
+            active: win.overlayVisible || opacity > 0
             sourceComponent: ControlsOverlay {
                 fullscreen: win.fullscreen
                 picture: pictureView
                 onToggleFullscreen: win.toggleFullscreen()
                 onShowKeys: help.open()
                 onShowGrid: win.toggleGrid()
-                opacity: 0
-                Component.onCompleted: opacity = 1
-                Behavior on opacity { NumberAnimation { duration: 150 } }
+                onInteractingChanged: {
+                    if (!interacting && win.overlayShown && !win.overlayPinned) {
+                        if (win.inControlZone)
+                            overlayIdleTimer.restart()
+                        else
+                            leaveTimer.restart()
+                    }
+                }
             }
         }
     }
