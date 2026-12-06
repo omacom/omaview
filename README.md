@@ -1,6 +1,6 @@
 # Omaview
 
-Omarchy's picture viewer and media player, listed in the launcher as Media Viewer. Open a photo, a video or a song, or a whole folder, and look at it: the controls along the bottom and the title across the top, or nothing but the picture once Tab puts them away. Step through a folder with the arrows, zoom with the wheel, and watch the clips between the photos in the same window.
+Omarchy's picture viewer and media player, listed in the launcher as Media Viewer. Open a photo, a video or a song, or a whole folder, and look at it: nothing but the picture when idle, with the controls along the bottom and the title across the top appearing whenever you move the pointer or press a key (and toggled anytime with Tab). Step through a folder with the arrows, zoom with the wheel, and watch the clips between the photos in the same window.
 
 ![A photo, with its controls](screenshots/picture.jpg)
 

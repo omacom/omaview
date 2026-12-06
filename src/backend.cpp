@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLocale>
 #include <QMediaMetaData>
 #include <QMediaPlayer>
@@ -17,6 +18,7 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QVideoSink>
+#include <QWindow>
 #include <QtAudio>
 #include <QtConcurrent>
 #include <cmath>
@@ -191,6 +193,8 @@ Backend::Backend(const Options &options, QObject *parent)
 }
 
 Backend::~Backend() {
+    if (m_window)
+        m_window->removeEventFilter(this);
     m_previews.cancel();
     if (m_cancel)
         *m_cancel = true;
@@ -1695,4 +1699,39 @@ void Backend::startPreviews() {
         return;
     m_previewsWanted = false;
     m_previews.start(m_source.toLocalFile(), m_duration / 1000.0, size);
+}
+
+void Backend::watchWindow(QWindow *window) {
+    if (m_window == window)
+        return;
+    if (m_window)
+        m_window->removeEventFilter(this);
+    m_window = window;
+    if (m_window)
+        m_window->installEventFilter(this);
+}
+
+bool Backend::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == m_window) {
+        switch (event->type()) {
+        case QEvent::MouseMove:
+        case QEvent::MouseButtonPress:
+        case QEvent::Wheel:
+        case QEvent::TouchBegin:
+        case QEvent::TouchUpdate:
+            emit userActivity();
+            break;
+        case QEvent::KeyPress:
+        case QEvent::ShortcutOverride: {
+            const int key = static_cast<QKeyEvent *>(event)->key();
+            if (key != Qt::Key_Tab && key != Qt::Key_Escape && key != Qt::Key_Q
+                && key != Qt::Key_I && key != Qt::Key_Question)
+                emit userActivity();
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
 }

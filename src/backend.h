@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QMutex>
 #include <QObject>
+#include <QPointer>
 #include <QProcess>
 #include <QSet>
 #include <QSize>
@@ -30,6 +31,7 @@ class QAudioOutput;
 class QMediaPlayer;
 class QRhi;
 class QVideoSink;
+class QWindow;
 
 // What the window talks to. It owns the player, created with the first video
 // or song so a window with nothing to play, or only pictures, never starts Qt
@@ -212,6 +214,9 @@ public:
     // The window's GPU context, from the render thread as the scene graph
     // starts and stops, so decoded frames stay on the GPU.
     void setRhi(QRhi *rhi);
+    // Watches the window for pointer and keyboard activity so the controls can
+    // show on interaction and hide again when idle.
+    Q_INVOKABLE void watchWindow(QWindow *window);
     // Remembers where the open file was left and stops; the window calls it
     // on close, and the application again as it quits, which does nothing.
     Q_INVOKABLE void close();
@@ -260,6 +265,11 @@ signals:
     void seeked(qint64 ms);
     // A new file: the window clears the last one's picture.
     void pictureCleared();
+    // Pointer or keyboard interaction in the window.
+    void userActivity();
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     struct SubtitleChoice {
@@ -413,4 +423,5 @@ private:
     bool m_previewsWanted = false;
     QUrl m_previewSource;
     frames::PreviewLayout m_previewLayout;
+    QPointer<QWindow> m_window;
 };

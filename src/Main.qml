@@ -35,9 +35,11 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool fullscreen: visibility === Window.FullScreen
-    // The controls show from the start; Tab hides them and brings them back,
-    // and they stay as they were from one file to the next.
-    property bool overlayShown: true
+    // The controls show while interacting with the mouse or keyboard, and hide
+    // automatically when idle; Tab toggles them and Esc puts them away.
+    property bool overlayShown: false
+    property int overlayTimeout: 800
+    Component.onCompleted: backend.watchWindow(win)
     property bool gridShown: false
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
@@ -102,6 +104,26 @@ ApplicationWindow {
             showNormal()
         else
             showFullScreen()
+    }
+
+    function wakeOverlay() {
+        if (!backend.hasMedia || gridShown || infoCard.opened || help.opened)
+            return
+        overlayShown = true
+        overlayTimer.restart()
+    }
+    function hideOverlay() {
+        overlayTimer.stop()
+        overlayShown = false
+    }
+    Timer {
+        id: overlayTimer
+        interval: win.overlayTimeout
+        onTriggered: {
+            if (controls.item && controls.item.interacting)
+                return
+            win.overlayShown = false
+        }
     }
 
     // The corner shows for a moment whenever something changes.
@@ -287,6 +309,7 @@ ApplicationWindow {
         function onVolumeChanged() { win.poke() }
         function onRateChanged() { win.poke() }
         function onRotationChanged() { win.poke() }
+        function onUserActivity() { win.wakeOverlay() }
     }
 
     onClosing: backend.close()
@@ -388,13 +411,13 @@ ApplicationWindow {
         enabled: win.playable
         onActivated: backend.cycleAudio()
     }
-    Shortcut { sequence: "Tab"; onActivated: win.overlayShown = !win.overlayShown }
+    Shortcut { sequence: "Tab"; onActivated: win.overlayShown ? win.hideOverlay() : win.wakeOverlay() }
     Shortcut { sequence: "F"; onActivated: win.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
         onActivated: {
             if (win.overlayShown)
-                win.overlayShown = false
+                win.hideOverlay()
             else if (win.fullscreen)
                 win.showNormal()
         }
@@ -665,7 +688,7 @@ ApplicationWindow {
                          : still && !win.overlayShown ? Qt.BlankCursor : Qt.ArrowCursor
             onPointChanged: { still = false; stillTimer.restart() }
         }
-        Timer { id: stillTimer; interval: 1000; onTriggered: pointer.still = true }
+        Timer { id: stillTimer; interval: win.overlayTimeout; onTriggered: pointer.still = true }
 
         DropArea {
             anchors.fill: parent
@@ -825,13 +848,17 @@ ApplicationWindow {
             id: controls
             objectName: "overlay"
             anchors.fill: parent
-            active: win.overlayShown && backend.hasMedia
+            active: win.overlayShown && backend.hasMedia && !win.gridShown
             sourceComponent: ControlsOverlay {
                 fullscreen: win.fullscreen
                 picture: pictureView
                 onToggleFullscreen: win.toggleFullscreen()
                 onShowKeys: help.open()
                 onShowGrid: win.toggleGrid()
+                onInteractingChanged: {
+                    if (!interacting && win.overlayShown)
+                        overlayTimer.restart()
+                }
                 opacity: 0
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: 150 } }

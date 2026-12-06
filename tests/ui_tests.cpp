@@ -557,10 +557,11 @@ private slots:
         QCOMPARE(w->backend->rotation(), 90);
         QCOMPARE(view->property("turnedWidth").toDouble(), 1200.0);
         QTRY_COMPARE(qRound(w->window->width() * 900.0 / w->window->height()), 1200);
-        QTest::keyClick(w->window, Qt::Key_Tab);
+        // Key interaction already woke the overlay; Esc hides it and Tab brings it back.
         QTRY_VERIFY(find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
         shot(w.get(), "11-picture-overlay");
         QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY(!find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
 
         // An animation pauses on Space; End and Home go to the last and first.
         QTest::keyClick(w->window, Qt::Key_End);
@@ -759,6 +760,44 @@ private slots:
         w->backend->pause();
         QTest::qWait(300);
         shot(w.get(), "bare");
+        close(w);
+    }
+
+    void controlsShowOnInteractionAndHideWhenIdle() {
+        auto w = open(m_dir.filePath("idle-overlay"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->window->setProperty("overlayTimeout", 200);
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(w->window->property("sized").toBool(), 5000);
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        QVERIFY(overlay);
+        // Controls stay hidden when opening a video without interaction.
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+
+        // Moving the mouse shows the controls, and going idle hides them.
+        QTest::mouseMove(w->window, QPoint(w->window->width() / 2, w->window->height() / 2));
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("item").value<QQuickItem *>(), 2000);
+
+        // Pressing a key shows the controls, and going idle hides them again.
+        QTest::keyClick(w->window, Qt::Key_Right);
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("item").value<QQuickItem *>(), 2000);
+
+        // Resting the pointer on a control also hides the overlay once idle.
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        auto *keysButton = findItem(w->window->contentItem(), "keysButton");
+        QVERIFY(keysButton);
+        QTest::mouseMove(w->window, keysButton->mapToScene(QPointF(keysButton->width() / 2, keysButton->height() / 2)).toPoint());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("item").value<QQuickItem *>(), 2000);
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
 
