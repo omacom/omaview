@@ -43,8 +43,11 @@ ApplicationWindow {
     property int overlayLeaveDelay: 250
     readonly property bool overlayVisible: overlayShown && backend.hasMedia && !gridShown
     function isControlZone(y) {
-        return y <= Math.min(80, root.height * 0.16)
-            || y >= root.height - Math.min(120, root.height * 0.25)
+        const topZone = Math.max(Math.min(80, root.height * 0.16),
+                                 controls.item ? controls.item.topZoneHeight : 0)
+        const bottomZone = Math.max(Math.min(120, root.height * 0.25),
+                                    controls.item ? controls.item.bottomZoneHeight : 0)
+        return y <= topZone || y >= root.height - bottomZone
     }
     readonly property bool inControlZone: pointer.hovered && isControlZone(pointer.point.position.y)
     property bool gridShown: false
@@ -893,7 +896,9 @@ ApplicationWindow {
                 onShowKeys: help.open()
                 onShowGrid: win.toggleGrid()
                 onInteractingChanged: {
-                    if (!interacting && win.overlayShown && !win.overlayPinned) {
+                    if (interacting) {
+                        win.revealOverlay()
+                    } else if (win.overlayShown && !win.overlayPinned) {
                         if (win.inControlZone)
                             overlayIdleTimer.restart()
                         else

@@ -390,6 +390,7 @@ private slots:
         // The controls' grid button opens it too, clicked once the controls
         // are laid out in the window's new shape, so the click lands on it.
         QTRY_VERIFY(w->window->property("sized").toBool() && w->window->property("reshaped").toBool());
+        QTest::keyClick(w->window, Qt::Key_Tab);
         QQuickItem *gridButton = nullptr;
         QTRY_VERIFY([&] {
             std::function<QQuickItem *(QQuickItem *)> visible = [&](QQuickItem *item) -> QQuickItem * {
@@ -711,6 +712,7 @@ private slots:
         auto *view = find<QQuickItem>(w.get(), "pictureView");
         QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
         QTRY_COMPARE(w->backend->playlistCount(), 9);
+        QTest::keyClick(w->window, Qt::Key_Tab);
         QTest::qWait(400);
         shot(w.get(), "picture");
         QTest::keyClick(w->window, Qt::Key_I);
@@ -753,6 +755,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!find<QQuickItem>(w.get(), "subtitle")->property("text").toString().isEmpty(), 8000);
         w->backend->pause();
         QTRY_VERIFY_WITH_TIMEOUT(w->backend->currentFrame().isValid(), 5000);
+        QTest::keyClick(w->window, Qt::Key_Tab);
         QTest::qWait(500);
         shot(w.get(), "overlay");
         QTest::keyClick(w->window, Qt::Key_Tab);

@@ -18,6 +18,8 @@ Item {
     readonly property bool roomy: width >= 900
     readonly property bool medium: width >= 720
     readonly property bool interacting: overlayTimeline.dragging || volumeArea.pressed
+    readonly property real topZoneHeight: topBar.y + topBar.height + 12
+    readonly property real bottomZoneHeight: overlay.height - bottomBar.y + 12
 
     Rectangle {
         anchors.left: parent.left
@@ -41,6 +43,7 @@ Item {
     }
 
     RowLayout {
+        id: topBar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -82,6 +85,7 @@ Item {
     }
 
     ColumnLayout {
+        id: bottomBar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
