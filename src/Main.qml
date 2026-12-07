@@ -148,6 +148,14 @@ ApplicationWindow {
     property bool reshaping: false
     readonly property bool reshaped: Math.abs(width - asked.width) <= 2 && Math.abs(height - asked.height) <= 2
     onReshapedChanged: if (reshaped) reshaping = false
+    // The empty window, and a stream's until it is measured, fits a phone's screen too.
+    Component.onCompleted: {
+        const w = Math.max(minimumWidth, Math.min(960, Math.round(Screen.width * 0.8)))
+        const h = Math.max(minimumHeight, Math.min(540, Math.round(Screen.height * 0.8)))
+        asked = Qt.size(w, h)
+        width = w
+        height = h
+    }
     Timer {
         id: reshapeTimer
         interval: 400
