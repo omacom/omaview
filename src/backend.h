@@ -81,6 +81,13 @@ class Backend : public QObject {
     Q_PROPERTY(int playlistCount READ playlistCount NOTIFY playlistChanged)
     Q_PROPERTY(QStringList playlist READ playlist NOTIFY playlistChanged)
     Q_PROPERTY(QString nextName READ nextName NOTIFY playlistChanged)
+    // The folder whose files the playlist is, a folder opened or a file's,
+    // and whether its subfolders' files are in it too; empty when several
+    // files or folders were given.
+    Q_PROPERTY(QString folder READ folder NOTIFY folderChanged)
+    Q_PROPERTY(bool subfolders READ subfolders NOTIFY folderChanged)
+    // The folder being listed again, with or without its subfolders.
+    Q_PROPERTY(bool listing READ listing NOTIFY listingChanged)
     Q_PROPERTY(bool canEdit READ canEdit NOTIFY mediaChanged)
     Q_PROPERTY(QUrl previewSource READ previewSource NOTIFY previewsChanged)
     Q_PROPERTY(int previewCount READ previewCount NOTIFY previewsChanged)
@@ -152,15 +159,26 @@ public:
     QSize previewTileSize() const { return m_previewLayout.tileSize; }
     double previewInterval() const { return m_previewLayout.interval; }
     QStringList playlist() const { return m_playlist; }
+    QString folder() const { return m_folder; }
+    bool subfolders() const { return m_subfolders; }
+    bool listing() const { return m_listing; }
 
     // The Omarchy language, for choosing audio and subtitle tracks.
     void setLanguage(const QString &language);
 
     // Paths or URLs as a command line gives them: several are the playlist,
     // one local file brings its folder.
-    Q_INVOKABLE void open(const QStringList &arguments);
+    // With subfolders, a folder brings the files of the folders inside it too.
+    Q_INVOKABLE void open(const QStringList &arguments, bool subfolders = false);
     Q_INVOKABLE void openUrls(const QList<QUrl> &urls);
     Q_INVOKABLE void openDialog();
+    Q_INVOKABLE void openFolderDialog();
+    // Lists the folder again with its subfolders' files, or without them,
+    // in the background; the file shown stays shown when it is still there.
+    Q_INVOKABLE void setSubfolders(bool subfolders);
+    // The other of what was asked last, so a second toggle while the folder
+    // is still being read undoes the first.
+    Q_INVOKABLE void toggleSubfolders();
     // Asks the compositor to give the window this size; false when it can't.
     Q_INVOKABLE bool reshapeWindow(QSize size) { return hyprland::reshape(size); }
     Q_INVOKABLE void togglePlay();
@@ -249,6 +267,8 @@ signals:
     void chapterChanged();
     void infoChanged();
     void playlistChanged();
+    void folderChanged();
+    void listingChanged();
     void previewsChanged();
     void pictureChanged();
     void rotationChanged();
@@ -303,7 +323,13 @@ private:
     void buildPictureInfo(Row row);
     void applyVolume();
     // Opens what open() found, a folder's files already listed.
-    void openItems(const QStringList &items, bool folder);
+    // The folder is the one they came from, if one did, with its subfolders
+    // or not.
+    void openItems(const QStringList &items, bool folder, const QString &directory = {}, bool subfolders = false);
+    void setFolder(const QString &directory, bool subfolders);
+    // A listing again is under way and nothing opened since.
+    bool relisting() const { return m_listing && m_relist == m_listGeneration; }
+    void setListing(bool listing);
     void applyBoost();
     void startPreviews();
 
@@ -332,6 +358,12 @@ private:
     QUrl m_source;
     quint64 m_generation = 0;      // which file async work belongs to
     quint64 m_listGeneration = 0;  // which open a folder listing belongs to
+    QString m_root;  // the folder opened with its subfolders, which titles are told from
+    QString m_folder;
+    bool m_subfolders = false;
+    bool m_listing = false;
+    quint64 m_relist = 0;  // which listing again the listing flag waits on
+    bool m_wantSubfolders = false;  // what that listing again was asked for
     // Set when the file changes or the window closes; its ffprobe and
     // subtitle extractions check it and stop.
     std::shared_ptr<std::atomic_bool> m_cancel;

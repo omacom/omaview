@@ -74,6 +74,8 @@ int main(int argc, char *argv[]) {
     QStringList files = app.arguments().mid(1);
     if (!files.isEmpty() && files.first() == "open")
         files.removeFirst();
+    // -r: a folder with the folders inside it, as one grid.
+    const bool subfolders = files.removeAll("--recursive") + files.removeAll("-r") > 0;
     // A picture never starts the player, so it opens before the window
     // shows, which then waits for it.
     const bool picture = !files.isEmpty() && playlist::picture(files.first());
@@ -115,10 +117,10 @@ int main(int argc, char *argv[]) {
             if (visible)
                 hold.reset();
         });
-        backend.open(files);
+        backend.open(files, subfolders);
     }
     else if (!files.isEmpty())
-        QObject::connect(window, &QQuickWindow::frameSwapped, &backend, [&backend, files] { backend.open(files); },
+        QObject::connect(window, &QQuickWindow::frameSwapped, &backend, [&backend, files, subfolders] { backend.open(files, subfolders); },
                          Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
     if (measure) {
         QPointer<QQuickWindow> target(window);

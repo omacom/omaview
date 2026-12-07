@@ -400,6 +400,234 @@ private slots:
         QCOMPARE(folder, (QStringList{"1 a.flac", "2 b.flac", "live.mkv"}));
     }
 
+    // A folder with its subfolders: each folder's files together, its own
+    // before its subfolders', every name along the way in natural order.
+    void aFolderBringsItsSubfolders() {
+        QTemporaryDir dir, state;
+        const QDir root(dir.path());
+        for (const char *folder : {"10 October", "2 June", "2 June/evening", "a", "a b", ".thumbnails", "empty", "elsewhere/deep"})
+            QVERIFY(root.mkpath(folder));
+        const QStringList files{"b.jpg", "a.jpg", "notes.txt", "10 October/1.jpg", "2 June/IMG_10.jpg", "2 June/IMG_9.jpg",
+                                "2 June/clip.mp4", "2 June/evening/late.png", "a/z.jpg", "a b/y.jpg", "a/memo.flac",
+                                ".thumbnails/t.jpg", "2 June/.hidden.jpg"};
+        for (const QString &file : files)
+            QVERIFY(write(root.filePath(file), "x"));
+        QVERIFY(writePhoto(root.filePath("elsewhere/far.jpg"), QSize(40, 30), 1));
+        QVERIFY(writePhoto(root.filePath("elsewhere/deep/farther.jpg"), QSize(40, 30), 1));
+        // Links to folders aren't followed: one back up the tree would never end.
+        QVERIFY(QFile::link(dir.path(), root.filePath("a/up")));
+        QVERIFY(QFile::link(root.filePath("elsewhere"), root.filePath("2 June/link")));
+        // A link to a file is a file.
+        QVERIFY(QFile::link(root.filePath("elsewhere/far.jpg"), root.filePath("a b/linked.jpg")));
+        auto relative = [&](const QStringList &paths) {
+            QStringList found;
+            for (const QString &path : paths)
+                found << root.relativeFilePath(path);
+            return found;
+        };
+        const QStringList all{"a.jpg", "b.jpg", "2 June/clip.mp4", "2 June/IMG_9.jpg", "2 June/IMG_10.jpg",
+                              "2 June/evening/late.png", "10 October/1.jpg", "a/z.jpg", "a b/linked.jpg", "a b/y.jpg",
+                              "elsewhere/far.jpg", "elsewhere/deep/farther.jpg"};
+        QCOMPARE(relative(playlist::folder(dir.path(), true)), all);
+        QCOMPARE(relative(playlist::folder(dir.path() + "/", true)), all);
+        // Without them, it is the folder's own files, as before.
+        QCOMPARE(relative(playlist::folder(dir.path())), (QStringList{"a.jpg", "b.jpg"}));
+        // Songs against pictures is settled over the whole of it.
+        for (const char *song : {"a/1.flac", "a/2.flac", "a b/3.flac", "empty/4.flac", "5.flac", "2 June/6.flac", "7.flac",
+                                 "8.flac", "9.flac", "10.flac", "a/11.flac"})
+            QVERIFY(write(root.filePath(song), "x"));
+        QCOMPARE(relative(playlist::folder(dir.path(), true)),
+                 (QStringList{"5.flac", "7.flac", "8.flac", "9.flac", "10.flac", "2 June/6.flac", "2 June/clip.mp4",
+                              "a/1.flac", "a/2.flac", "a/11.flac", "a/memo.flac", "a b/3.flac", "empty/4.flac"}));
+
+        // Opened so, a file in a subfolder is titled by where it is.
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        QSignalSpy opened(&backend, &Backend::folderOpened);
+        backend.open({root.filePath("a/../elsewhere/")}, true);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(relative(backend.playlist()), (QStringList{"elsewhere/far.jpg", "elsewhere/deep/farther.jpg"}));
+        QCOMPARE(backend.title(), QString("far.jpg"));
+        QVERIFY(backend.next());
+        QCOMPARE(backend.title(), QString("deep/farther.jpg"));
+        QCOMPARE(backend.fileName(), QString("farther.jpg"));
+        // A folder opened without them is titled by its file's name alone.
+        backend.open({root.filePath("elsewhere/deep")});
+        QTRY_COMPARE(opened.count(), 2);
+        QCOMPARE(backend.title(), QString("farther.jpg"));
+        backend.close();
+    }
+
+    // Folders named the same but for case, as Linux lets "A" and "a" be,
+    // each keep their files and subfolders together.
+    void foldersAlikeButForCaseStayApart() {
+        QTemporaryDir dir;
+        const QDir root(dir.path());
+        for (const char *folder : {"A/sub", "a", "b"})
+            QVERIFY(root.mkpath(folder));
+        for (const char *file : {"A/one.jpg", "a/three.jpg", "A/sub/two.jpg", "b/four.jpg"})
+            QVERIFY(write(root.filePath(file), "x"));
+        QStringList found;
+        for (const QString &path : playlist::folder(dir.path(), true))
+            found << root.relativeFilePath(path);
+        QCOMPARE(found, (QStringList{"A/one.jpg", "A/sub/two.jpg", "a/three.jpg", "b/four.jpg"}));
+    }
+
+    // The start titles are told from is the folder with one slash, the root
+    // folder's too, which is "/" and not "//".
+    void aFoldersRootHasOneSlash() {
+        QCOMPARE(playlist::root("/"), QString("/"));
+        QCOMPARE(playlist::root("/home/me"), QString("/home/me/"));
+        QCOMPARE(playlist::root("/home/me/"), QString("/home/me/"));
+        QCOMPARE(playlist::root(QString()), QString());
+    }
+
+    // With its subfolders, a video with a title of its own still says which
+    // subfolder it is in.
+    void aTitledFileInASubfolderSaysWhere() {
+        QTemporaryDir dir, state;
+        const QDir root(dir.path());
+        QVERIFY(root.mkpath("live"));
+        QVERIFY(ffmpeg(dir.path(), {"-f", "lavfi", "-i", "testsrc2=size=64x36:rate=5:duration=1", "-c:v", "libx264",
+                                    "-pix_fmt", "yuv420p", "-metadata", "title=Encore", "live/encore.mkv"}));
+        QVERIFY(QFile::copy(root.filePath("live/encore.mkv"), root.filePath("top.mkv")));
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        QSignalSpy opened(&backend, &Backend::folderOpened);
+        backend.open({dir.path()}, true);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(backend.playlist(), (QStringList{root.filePath("top.mkv"), root.filePath("live/encore.mkv")}));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.title(), QString("Encore"), 10000);
+        QVERIFY(backend.next());
+        QTRY_COMPARE_WITH_TIMEOUT(backend.title(), QString("live/Encore"), 10000);
+        backend.close();
+    }
+
+    // From inside the app: the folder shown takes its subfolders in, and
+    // leaves them out again, listed in the background, the file shown kept.
+    void aFolderTakesItsSubfoldersInAndOut() {
+        QTemporaryDir dir, state;
+        const QDir root(dir.path());
+        for (const char *folder : {"2019/June", "2020", "years/2021/May", "years/2022"})
+            QVERIFY(root.mkpath(folder));
+        for (const char *file : {"a.jpg", "b.jpg", "2019/June/c.jpg", "2020/d.jpg", "years/2021/May/e.jpg",
+                                 "years/2022/f.jpg"})
+            QVERIFY(writePhoto(root.filePath(file), QSize(40, 30), 1));
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        QSignalSpy opened(&backend, &Backend::folderOpened);
+        QSignalSpy notices(&backend, &Backend::notice);
+        auto relative = [&](const QStringList &paths) {
+            QStringList found;
+            for (const QString &path : paths)
+                found << root.relativeFilePath(path);
+            return found;
+        };
+
+        // A plain open is the folder's own files, as before.
+        backend.open({dir.path()});
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(relative(backend.playlist()), (QStringList{"a.jpg", "b.jpg"}));
+        QCOMPARE(backend.folder(), root.absolutePath());
+        QVERIFY(!backend.subfolders());
+        QVERIFY(backend.go(1));
+
+        // In: the file shown stays, among the rest, and isn't opened again.
+        backend.setSubfolders(true);
+        QVERIFY(backend.listing());
+        QTRY_VERIFY(!backend.listing());
+        QVERIFY(backend.subfolders());
+        QCOMPARE(relative(backend.playlist()),
+                 (QStringList{"a.jpg", "b.jpg", "2019/June/c.jpg", "2020/d.jpg", "years/2021/May/e.jpg", "years/2022/f.jpg"}));
+        QCOMPARE(backend.playlistIndex(), 1);
+        QCOMPARE(opened.count(), 1);
+        QVERIFY(backend.go(2));
+        QCOMPARE(backend.title(), QString("2019/June/c.jpg"));
+
+        // Out, from a file in a subfolder: it isn't in the folder's own, so
+        // the grid shows them from the first.
+        backend.setSubfolders(false);
+        QTRY_COMPARE(opened.count(), 2);
+        QVERIFY(!backend.listing());
+        QVERIFY(!backend.subfolders());
+        QCOMPARE(relative(backend.playlist()), (QStringList{"a.jpg", "b.jpg"}));
+        QCOMPARE(backend.playlistIndex(), 0);
+        QCOMPARE(backend.title(), QString("a.jpg"));
+
+        // Picking a file while it lists wins, as any open does.
+        backend.setSubfolders(true);
+        QVERIFY(backend.go(1));
+        QTRY_VERIFY(!backend.listing());
+        QTest::qWait(50);
+        QVERIFY(!backend.subfolders());
+        QCOMPARE(backend.playlistCount(), 2);
+
+        // A second toggle while it lists undoes the first, and nothing is
+        // read in; the newest of several is the one that lands.
+        backend.toggleSubfolders();
+        QVERIFY(backend.listing());
+        backend.toggleSubfolders();
+        QVERIFY(!backend.listing());
+        QTest::qWait(50);
+        QVERIFY(!backend.subfolders());
+        QCOMPARE(backend.playlistCount(), 2);
+        backend.toggleSubfolders();
+        backend.toggleSubfolders();
+        backend.toggleSubfolders();
+        QVERIFY(backend.listing());
+        QTRY_VERIFY(!backend.listing());
+        QVERIFY(backend.subfolders());
+        QCOMPARE(backend.playlistCount(), 6);
+        // The same asked twice is asked once.
+        backend.setSubfolders(false);
+        backend.setSubfolders(false);
+        QVERIFY(backend.listing());
+        QTRY_VERIFY(!backend.listing());
+        QVERIFY(!backend.subfolders());
+        QCOMPARE(backend.playlistCount(), 2);
+
+        // A folder of nothing but folders shows what's in them, as there's
+        // nothing of its own, and says so when asked to leave them out.
+        backend.open({root.filePath("years")});
+        QTRY_COMPARE(opened.count(), 3);
+        QVERIFY(backend.subfolders());
+        QCOMPARE(relative(backend.playlist()), (QStringList{"years/2021/May/e.jpg", "years/2022/f.jpg"}));
+        QCOMPARE(backend.title(), QString("2021/May/e.jpg"));
+        backend.setSubfolders(false);
+        QTRY_COMPARE(notices.count(), 1);
+        QCOMPARE(notices.first().first().toString(), QString("years has only folders in it."));
+        QVERIFY(backend.subfolders());
+        QCOMPARE(backend.playlistCount(), 2);
+
+        // One file brings its folder, which can take its subfolders too.
+        backend.open({root.filePath("2019/June/c.jpg")});
+        QTRY_COMPARE(backend.folder(), root.filePath("2019/June"));
+        QVERIFY(!backend.subfolders());
+        backend.open({root.filePath("2019")});
+        QTRY_COMPARE(opened.count(), 4);
+        QVERIFY(backend.subfolders());
+        // Several files or folders are no one folder.
+        backend.open({root.filePath("a.jpg"), root.filePath("2020/d.jpg")});
+        QTRY_COMPARE(backend.playlistCount(), 2);
+        QCOMPARE(backend.folder(), QString());
+        backend.setSubfolders(true);
+        QVERIFY(!backend.listing());
+        backend.open({root.filePath("2019"), root.filePath("2020")});
+        QTRY_COMPARE(opened.count(), 5);
+        QCOMPARE(backend.folder(), QString());
+        QCOMPARE(relative(backend.playlist()), (QStringList{"2020/d.jpg"}));
+        backend.close();
+    }
+
     // Pictures
 
     void exifIsRead() {

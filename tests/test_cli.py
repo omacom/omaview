@@ -42,6 +42,7 @@ class CommandLineTests(unittest.TestCase):
         result = run("--help", home=self.home)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("info <file>", result.stdout)
+        self.assertIn("open -r <folder>", result.stdout)
 
     def test_info_as_json(self):
         result = run("info", self.clip, "--json", home=self.home)

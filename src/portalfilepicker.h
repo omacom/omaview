@@ -16,6 +16,7 @@ public:
     ~PortalFilePicker() override;
 
     void openMedia() override;
+    void openDirectory() override;
     void saveImage(const QUrl &suggestedUrl) override;
 
 private slots:

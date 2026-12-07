@@ -78,6 +78,7 @@ ApplicationWindow {
     readonly property var commonShortcuts: [
         { keys: "N  P", action: qsTr("Next or previous file") },
         { keys: "Ctrl+M", action: qsTr("Every file in the folder") },
+        { keys: "Ctrl+Shift+M", action: qsTr("With its subfolders' files, or without") },
         { keys: "Ctrl++  Ctrl+−", action: qsTr("Bigger or smaller tiles") },
         { keys: "Tab", action: qsTr("Show or hide the controls") },
         { keys: "F", action: qsTr("Fullscreen") },
@@ -86,6 +87,7 @@ ApplicationWindow {
         { keys: "Delete", action: qsTr("Move to the Trash") },
         { keys: "Ctrl+Z", action: qsTr("Bring back from the Trash") },
         { keys: "Ctrl+O", action: qsTr("Open files") },
+        { keys: "Ctrl+Shift+O", action: qsTr("Open a folder") },
         { keys: "?", action: qsTr("Show or hide the shortcuts") },
         { keys: "Q", action: qsTr("Quit") }
     ]
@@ -262,6 +264,12 @@ ApplicationWindow {
             win.holding = false
         }
         function onNotice(text) { win.showMessage(text) }
+        // Listed again with its subfolders or without, the grid takes its
+        // new shape.
+        function onFolderChanged() {
+            if (win.gridShown)
+                Qt.callLater(win.sizeGrid)
+        }
         function onNothingToOpen() {
             win.opening = false
             win.holding = false
@@ -416,10 +424,21 @@ ApplicationWindow {
     }
     Shortcut { sequence: "Ctrl+Z"; onActivated: backend.undoTrash() }
     Shortcut { sequence: "Ctrl+O"; onActivated: backend.openDialog() }
+    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: backend.openFolderDialog() }
     Shortcut {
         sequence: "Ctrl+M"
         enabled: backend.playlistCount > 0
         onActivated: win.toggleGrid()
+    }
+    // The folder's subfolders, in or out, shown as the grid.
+    Shortcut {
+        sequence: "Ctrl+Shift+M"
+        enabled: backend.folder !== ""
+        onActivated: {
+            if (!win.gridShown)
+                win.toggleGrid()
+            backend.toggleSubfolders()
+        }
     }
     function toggleGrid() {
         // What was playing waits behind the grid.

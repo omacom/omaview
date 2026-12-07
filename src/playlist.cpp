@@ -2,6 +2,8 @@
 
 #include <QCollator>
 #include <QDir>
+#include <QDirIterator>
+#include <QHash>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QLocale>
@@ -70,8 +72,16 @@ Kind kind(const QString &path) {
 
 bool picture(const QString &path) { return kind(path) == Kind::Picture; }
 
-// Natural, case-insensitive order. Precomputes sort keys once per path rather
-// than constructing QFileInfo and running collation on every comparison.
+QStringView folderOf(const QString &path) {
+    const QStringView view(path);
+    return view.first(std::max<qsizetype>(0, view.lastIndexOf('/')));
+}
+
+// Natural, case-insensitive order, a folder at a time: a folder's own files,
+// then its subfolders', each name along the way compared as a name, so
+// "2 June" comes before "10 October" and "a" before "a b". Precomputes sort
+// keys once per path rather than constructing QFileInfo and running collation
+// on every comparison.
 static void sort(QStringList &paths) {
     if (paths.size() < 2)
         return;
@@ -81,15 +91,52 @@ static void sort(QStringList &paths) {
     QCollator collator(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale);
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
+    // The folders, few beside their files, are put in order first, and each
+    // file then carries its folder's place.
+    struct Folder {
+        QStringView path;
+        QList<QStringView> parts;
+        QList<QCollatorSortKey> keys;
+    };
+    QHash<QStringView, int> places;
+    QList<Folder> folders;
+    for (const QString &path : paths) {
+        const QStringView folder = folderOf(path);
+        if (places.contains(folder))
+            continue;
+        places.insert(folder, 0);
+        const QList<QStringView> parts = folder.split('/', Qt::SkipEmptyParts);
+        QList<QCollatorSortKey> keys;
+        for (const QStringView part : parts)
+            keys.push_back(collator.sortKey(part.toString()));
+        folders.push_back({folder, parts, std::move(keys)});
+    }
+    // Names the same but for case, "A" and "a", are told apart at their own
+    // level, so neither folder's subfolders come between the other's files.
+    std::sort(folders.begin(), folders.end(), [](const Folder &a, const Folder &b) {
+        const qsizetype shared = std::min(a.keys.size(), b.keys.size());
+        for (qsizetype i = 0; i < shared; ++i) {
+            if (const int order = a.keys[i].compare(b.keys[i]))
+                return order < 0;
+            if (a.parts[i] != b.parts[i])
+                return a.parts[i] < b.parts[i];
+        }
+        return a.keys.size() != b.keys.size() ? a.keys.size() < b.keys.size() : a.path < b.path;
+    });
+    for (int i = 0; i < folders.size(); ++i)
+        places[folders[i].path] = i;
     struct Item {
+        int folder;
         QCollatorSortKey key;
         QString path;
     };
     QList<Item> items;
     items.reserve(paths.size());
     for (QString &path : paths)
-        items.push_back({collator.sortKey(fileNameOf(path).toString()), std::move(path)});
+        items.push_back({places.value(folderOf(path)), collator.sortKey(fileNameOf(path).toString()), std::move(path)});
     std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+        if (a.folder != b.folder)
+            return a.folder < b.folder;
         const int order = a.key.compare(b.key);
         return order != 0 ? order < 0 : a.path < b.path;
     });
@@ -116,15 +163,27 @@ QStringList siblings(const QString &path) {
     return found;
 }
 
-QStringList folder(const QString &directory) {
+QStringList folder(const QString &directory, bool subfolders) {
     QStringList pictures, songs, videos;
-    for (const QFileInfo &entry : QDir(directory).entryInfoList(QDir::Files | QDir::Readable)) {
-        switch (kind(entry.fileName())) {
-        case Kind::Picture: pictures << entry.absoluteFilePath(); break;
-        case Kind::Audio: songs << entry.absoluteFilePath(); break;
-        case Kind::Video: videos << entry.absoluteFilePath(); break;
+    auto take = [&](const QString &name, const QString &path) {
+        switch (kind(name)) {
+        case Kind::Picture: pictures << path; break;
+        case Kind::Audio: songs << path; break;
+        case Kind::Video: videos << path; break;
         case Kind::None: break;
         }
+    };
+    if (subfolders) {
+        // By name and kind of entry as the folder gives them: nothing is
+        // asked about each file, which on a network share is a round trip.
+        QDirIterator files(QDir(directory).absolutePath(), QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString path = files.next();
+            take(files.fileName(), path);
+        }
+    } else {
+        for (const QFileInfo &entry : QDir(directory).entryInfoList(QDir::Files | QDir::Readable))
+            take(entry.fileName(), entry.absoluteFilePath());
     }
     // An album's cover doesn't make it a folder of pictures: whichever there
     // are more of wins.
@@ -132,6 +191,12 @@ QStringList folder(const QString &directory) {
     found.append(videos);
     sort(found);
     return found;
+}
+
+QString root(const QString &directory) {
+    if (directory.isEmpty())
+        return {};
+    return directory.endsWith('/') ? directory : directory + '/';
 }
 
 }  // namespace playlist

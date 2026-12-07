@@ -58,9 +58,9 @@ The letterbox around the picture is black whatever the theme, as every player's 
 ### Opening
 
 - `omaview` with no file opens an empty window that shows only a large play button. Clicking anywhere in it opens the file picker, and dropping a file or pressing Ctrl+O works too. `omaview open <files…>` (and bare `omaview <files…>`, which launchers use) shows or plays the first, in one window.
-- **Ctrl+O** opens files through the portal picker. **Drop** files onto the window to play them.
+- **Ctrl+O** opens files through the portal picker, and **Ctrl+Shift+O** a folder, through its directory mode. **Drop** files onto the window to play them.
 - Files only: a URL is a stream, which stays with mpv and Omarchy's yt-dlp host. Omaview drops one given to it.
-- A folder (`omaview ~/Pictures`) is its files, in natural order: its pictures and videos when it has more pictures than songs, otherwise its songs and videos, so an album's cover isn't a track. It opens as the grid, on its first file, which waits paused behind it until a tile is picked.
+- A folder (`omaview ~/Pictures`) is its files, in natural order: its pictures and videos when it has more pictures than songs, otherwise its songs and videos, so an album's cover isn't a track. It opens as the grid, on its first file, which waits paused behind it until a tile is picked. With `-r` (`--recursive`) the folders inside it come too, as one grid and playlist: a folder's own files and then its subfolders', each in natural order, hidden folders left out and links to folders not followed. A file in a subfolder is titled by its path from the folder opened. Inside the app, **Ctrl+Shift+M** or the Include subfolders switch in the grid's corner lists the folder shown again with its subfolders or without, in the background, the file shown kept where it's still there (one left out gives way to the folder's grid). The folder is the one opened, or a file's when one file brought its folder. A plain open of a folder with nothing of its own but folders in it, an archive's years, opens with its subfolders, since otherwise it would show nothing.
 - The window opens at the video's aspect ratio, as large as fits in 80% of the monitor, and never larger than the video at 1:1 unless the video is small. A song opens a smaller square window.
 - **The playlist.** Several files given at once (a selection opened from the file manager, or `omaview a.mkv b.mkv`) are the playlist, in the order given. A single file brings its folder: the other files beside it, in natural order (`2` before `10`). Videos go with everything, but songs and pictures never mix: a photo's folder brings its pictures and clips but not the voice memos, and a song's brings its songs but not `cover.jpg`. **N** and **P** step through it. When a file ends, Omaview stops on its last frame (`VideoOutput.endOfStreamPolicy: KeepLastFrame`) and Enter plays the next one; it never starts the next one by itself, because a folder of unrelated videos is not a series.
 
@@ -114,7 +114,8 @@ The letterbox around the picture is black whatever the theme, as every player's 
 | I | What's in the file |
 | Ctrl+Shift+C / Ctrl+S | Copy frame / save frame |
 | E | Trim in Omacut |
-| Ctrl+O | Open files |
+| Ctrl+O / Ctrl+Shift+O | Open files / a folder |
+| Ctrl+M / Ctrl+Shift+M | Every file in the folder / with its subfolders', or without |
 | ? | Every shortcut |
 | Q / Ctrl+Q | Quit |
 
