@@ -634,10 +634,17 @@ private slots:
         QVERIFY(w->window);
         QVERIFY(QTest::qWaitForWindowExposed(w->window));
         w->backend->open({lone});
+        // While it is listed, the window says what it waits on, in place of
+        // the play button, and then the grid takes over.
+        auto *reading = find<QQuickItem>(w.get(), "reading");
+        QVERIFY(reading && reading->isVisible());
+        QCOMPARE(reading->property("text").toString(), QString("Reading one"));
         QTRY_VERIFY(w->window->property("gridShown").toBool());
+        QVERIFY(!reading->isVisible());
         // Held to the window's least width, the tile stretches to 304 across,
         // and the window is as tall as it then is.
         QTRY_COMPARE(w->window->size(), QSize(320, 16 + 228 + 8));
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
 

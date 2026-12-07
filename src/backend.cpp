@@ -449,11 +449,17 @@ void Backend::open(const QStringList &arguments) {
         folder = folder || file.isDir();
     }
     if (!folder) {
+        setReading({});
         openItems(paths, false);
         return;
     }
     // A folder is its files, shown as the grid, and listed in the background
     // so a big or slow one never holds up the window.
+    for (const QString &path : paths)
+        if (QFileInfo(path).isDir()) {
+            setReading(QDir(path).dirName());
+            break;
+        }
     QPointer<Backend> self(this);
     (void)QtConcurrent::run([self, paths, list] {
         QEventLoopLocker keepRunning;
@@ -461,10 +467,21 @@ void Backend::open(const QStringList &arguments) {
         for (const QString &path : paths)
             items << (QFileInfo(path).isDir() ? playlist::folder(path) : QStringList{path});
         QMetaObject::invokeMethod(qApp, [self, items, list] {
-            if (self && self->m_listGeneration == list)
-                self->openItems(items, true);
+            // Another file picked meanwhile, or another folder: this one's
+            // files aren't wanted, and only the latest folder's end the wait.
+            if (!self || self->m_listGeneration != list)
+                return;
+            self->setReading({});
+            self->openItems(items, true);
         }, Qt::QueuedConnection);
     });
+}
+
+void Backend::setReading(const QString &folder) {
+    if (m_reading == folder)
+        return;
+    m_reading = folder;
+    emit readingChanged();
 }
 
 void Backend::openItems(const QStringList &items, bool folder) {
@@ -1418,6 +1435,7 @@ bool Backend::go(int index) {
         return false;
     rememberPosition();
     ++m_listGeneration;
+    setReading({});
     load(index);
     return true;
 }
@@ -1602,6 +1620,7 @@ bool Backend::trash() {
     m_loaded = false;  // nothing to remember about a file that's gone
     m_playlist.removeAt(m_index);
     ++m_listGeneration;
+    setReading({});
     if (m_playlist.isEmpty())
         clear();
     else
@@ -1628,6 +1647,7 @@ bool Backend::undoTrash() {
     const int at = std::clamp(item.index, 0, int(m_playlist.size()));
     m_playlist.insert(at, item.path);
     ++m_listGeneration;
+    setReading({});
     load(at);
     return true;
 }

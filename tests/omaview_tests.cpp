@@ -493,15 +493,28 @@ private slots:
         Backend backend(options);
         QSignalSpy opened(&backend, &Backend::folderOpened);
         backend.open({folder.path()});
+        // Until its files are known, the folder being read is named.
+        QCOMPARE(backend.reading(), QDir(folder.path()).dirName());
         QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(backend.reading(), QString());
         QVERIFY(backend.isPicture());
         QVERIFY(backend.go(1));
         QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
         // An empty folder opens nothing, and says so.
         QTemporaryDir empty;
         QSignalSpy nothing(&backend, &Backend::nothingToOpen);
-        backend.open({empty.path()});
+        backend.open({empty.path() + "/"});
+        QCOMPARE(backend.reading(), QDir(empty.path()).dirName());
         QTRY_COMPARE(nothing.count(), 1);
+        QCOMPARE(backend.reading(), QString());
+        // A file picked while a folder is still being read is what's wanted:
+        // the folder's files are dropped, and nothing is waited on.
+        backend.open({folder.path()});
+        QVERIFY(!backend.reading().isEmpty());
+        QVERIFY(backend.go(0));
+        QCOMPARE(backend.reading(), QString());
+        QTest::qWait(200);
+        QCOMPARE(opened.count(), 1);
     }
 
     void aPictureNeverStartsThePlayer() {

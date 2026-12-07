@@ -597,10 +597,26 @@ ApplicationWindow {
         // Nothing open yet: a play button, and a click anywhere opens files.
         Icon {
             anchors.centerIn: parent
-            visible: !backend.hasMedia && !win.opening
+            visible: !backend.hasMedia && !win.opening && backend.reading === ""
             name: "play"
             size: 120
             color: theme.accent
+        }
+
+        // A folder still being listed, a big one on a network share say:
+        // what the window waits on, rather than black.
+        Text {
+            objectName: "reading"
+            anchors.centerIn: parent
+            visible: !backend.hasMedia && backend.reading !== ""
+            width: Math.min(parent.width - 48, 520)
+            // A folder named like markup, "<b>Photos" say, is shown as typed.
+            textFormat: Text.PlainText
+            text: qsTr("Reading %1").arg(backend.reading)
+            color: "#9a9aa0"
+            font.pixelSize: 14
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideMiddle
         }
 
         // What went wrong, in plain words, rather than a black picture.

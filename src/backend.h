@@ -42,6 +42,9 @@ class Backend : public QObject {
     Q_PROPERTY(bool playerReady READ playerReady NOTIFY playerReadyChanged)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY mediaChanged)
     Q_PROPERTY(bool isPicture READ isPicture NOTIFY mediaChanged)
+    // The folder being listed, by its name, until its files are known: a big
+    // one on a slow disk takes a while, and the window says what it waits on.
+    Q_PROPERTY(QString reading READ reading NOTIFY readingChanged)
     Q_PROPERTY(QUrl pictureSource READ pictureSource NOTIFY pictureChanged)
     Q_PROPERTY(QSize pictureSize READ pictureSize NOTIFY pictureChanged)
     Q_PROPERTY(bool animated READ animated NOTIFY pictureChanged)
@@ -152,6 +155,7 @@ public:
     QSize previewTileSize() const { return m_previewLayout.tileSize; }
     double previewInterval() const { return m_previewLayout.interval; }
     QStringList playlist() const { return m_playlist; }
+    QString reading() const { return m_reading; }
 
     // The Omarchy language, for choosing audio and subtitle tracks.
     void setLanguage(const QString &language);
@@ -241,6 +245,7 @@ signals:
     // Nothing given could be opened, as an empty folder: the window stops
     // waiting for a file.
     void nothingToOpen();
+    void readingChanged();
     void loopingChanged();
     void rateChanged();
     void errorChanged();
@@ -332,6 +337,8 @@ private:
     QUrl m_source;
     quint64 m_generation = 0;      // which file async work belongs to
     quint64 m_listGeneration = 0;  // which open a folder listing belongs to
+    QString m_reading;
+    void setReading(const QString &folder);
     // Set when the file changes or the window closes; its ffprobe and
     // subtitle extractions check it and stop.
     std::shared_ptr<std::atomic_bool> m_cancel;
