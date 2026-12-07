@@ -61,6 +61,7 @@ ApplicationWindow {
         { keys: "Space", action: qsTr("Play or pause") },
         { keys: "← →", action: qsTr("Back or forward 5 seconds") },
         { keys: "Shift+← →", action: qsTr("Back or forward 1 second") },
+        { keys: "Ctrl+← →", action: qsTr("Back or forward 1 minute") },
         { keys: "0 – 9", action: qsTr("Jump to that tenth of the way") },
         { keys: "Home", action: qsTr("Back to the start") },
         { keys: ",  .", action: qsTr("Step one frame back or forward") },
@@ -324,6 +325,8 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; onActivated: win.picture ? win.arrow(1, 0) : (backend.seekBy(5000)) }
     Shortcut { sequence: "Shift+Left"; enabled: win.playable; onActivated: { backend.seekBy(-1000) } }
     Shortcut { sequence: "Shift+Right"; enabled: win.playable; onActivated: { backend.seekBy(1000) } }
+    Shortcut { sequence: "Ctrl+Left"; enabled: win.playable && !win.gridShown; onActivated: { backend.seekBy(-60000) } }
+    Shortcut { sequence: "Ctrl+Right"; enabled: win.playable && !win.gridShown; onActivated: { backend.seekBy(60000) } }
     Shortcut {
         sequence: "Home"
         onActivated: win.picture ? backend.go(0) : backend.startOver()
