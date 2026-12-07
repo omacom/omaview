@@ -2,8 +2,11 @@
 
 import json
 import os
+import re
+import select
 import subprocess
 import tempfile
+import time
 import unittest
 
 OMAVIEW = os.environ.get("OMAVIEW", "build/omaview")
@@ -42,6 +45,70 @@ class CommandLineTests(unittest.TestCase):
         result = run("--help", home=self.home)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("info <file>", result.stdout)
+
+    def test_viewer_survives_a_broken_stderr_pipe(self):
+        directory = tempfile.TemporaryDirectory(dir=self.home)
+        self.addCleanup(directory.cleanup)
+        runtime = os.path.join(directory.name, "runtime")
+        os.mkdir(runtime, 0o700)
+        environment = {key: os.environ[key] for key in ("PATH", "LD_LIBRARY_PATH") if key in os.environ}
+        environment.update(HOME=directory.name, XDG_RUNTIME_DIR=runtime, QT_QPA_PLATFORM="offscreen",
+                           QT_FFMPEG_DEBUG="1", QT_FORCE_STDERR_LOGGING="1",
+                           QT_LOGGING_RULES="qt.multimedia.ffmpeg*=true")
+
+        # Use a private bus without service directories, so it cannot activate desktop portals.
+        config_path = os.path.join(directory.name, "bus.conf")
+        with open(config_path, "w") as config:
+            config.write(
+                "<busconfig>\n"
+                "  <type>session</type>\n"
+                "  <listen>unix:tmpdir=/tmp</listen>\n"
+                "  <auth>EXTERNAL</auth>\n"
+                '  <policy context="default">\n'
+                '    <allow send_destination="*"/>\n'
+                '    <allow receive_sender="*"/>\n'
+                '    <allow own="*"/>\n'
+                "  </policy>\n"
+                "</busconfig>\n"
+            )
+        bus = subprocess.Popen(["dbus-daemon", "--nofork", "--print-address", f"--config-file={config_path}"],
+                               stdout=subprocess.PIPE, text=True, env=environment)
+        self.addCleanup(bus.stdout.close)
+        self.addCleanup(bus.wait)
+        self.addCleanup(bus.kill)
+        ready, _, _ = select.select([bus.stdout], [], [], 5)
+        self.assertTrue(ready, "Private D-Bus did not start")
+        address = bus.stdout.readline().strip()
+        self.assertTrue(address, "Private D-Bus did not report its address")
+        environment.update(DBUS_SESSION_BUS_ADDRESS=address, DBUS_SYSTEM_BUS_ADDRESS=address)
+
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "w") as stderr:
+            viewer = subprocess.Popen([OMAVIEW, "open", self.clip], stderr=stderr, env=environment)
+        self.addCleanup(viewer.wait)
+        self.addCleanup(viewer.kill)
+
+        position_command = [
+            "dbus-send", f"--bus={address}", "--print-reply=literal", "--reply-timeout=200",
+            f"--dest=org.mpris.MediaPlayer2.omaview.instance{viewer.pid}",
+            "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties.Get",
+            "string:org.mpris.MediaPlayer2.Player", "string:Position",
+        ]
+        deadline = time.monotonic() + 10
+        previous_position = 0
+        while time.monotonic() < deadline:
+            status = viewer.poll()
+            self.assertIsNone(status, f"Viewer exited with status {status} before playback advanced")
+            result = subprocess.run(position_command, capture_output=True, text=True, timeout=2, env=environment)
+            match = re.search(r"\bint64 (\d+)\s*$", result.stdout)
+            if match:
+                position = int(match[1])
+                if 0 < previous_position < position:
+                    return
+                previous_position = position
+            time.sleep(0.05)
+        self.fail("Playback position did not advance with stderr broken")
 
     def test_info_as_json(self):
         result = run("info", self.clip, "--json", home=self.home)
