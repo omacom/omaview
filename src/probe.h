@@ -59,6 +59,13 @@ struct Info {
 // file on a stalled network mount from holding a worker forever.
 // It stops early, with an error, once *cancelled is set.
 Info run(const QString &path, int timeoutMs = 15000, const std::atomic_bool *cancelled = nullptr);
+// Whether ffmpeg's hardware-only AV1 decoder can decode a frame of this file.
+// Returns true when ffmpeg is absent, cannot be started, is cancelled, or times
+// out so hardware decoding isn't turned off unnecessarily. Note: ffmpeg's
+// `-hwaccel auto` probes hardware APIs in its own order, which can differ from
+// Qt Multimedia's on hybrid GPU setups.
+bool supportsHardwareAv1(const QString &path, int streamIndex = -1, int timeoutMs = 3000,
+                         const std::atomic_bool *cancelled = nullptr);
 // Parses ffprobe's -print_format json output; separate so tests can feed it.
 Info parse(const QByteArray &json, const QString &path);
 

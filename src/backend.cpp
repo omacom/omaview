@@ -245,7 +245,7 @@ bool Backend::playing() const {
 }
 
 bool Backend::loading() const {
-    return m_player && m_player->mediaStatus() == QMediaPlayer::LoadingMedia;
+    return m_pendingStart || (m_player && m_player->mediaStatus() == QMediaPlayer::LoadingMedia);
 }
 
 QString Backend::nextName() const {
@@ -291,6 +291,8 @@ QString Backend::audioLabel() const {
 void Backend::ensurePlayer() {
     if (m_player)
         return;
+    if (m_options.beforePlayer)
+        m_options.beforePlayer();
     m_player = new QMediaPlayer(this);
     if (m_options.audio) {
         m_audio = new QAudioOutput(this);
@@ -527,6 +529,7 @@ void Backend::resetFile() {
     m_coverArtLoading = false;
     m_problem = Problem::None;
     m_stopped = false;
+    m_pendingStart = false;
     m_position = 0;
     m_ended = false;
     m_loaded = false;
@@ -575,6 +578,23 @@ void Backend::resetFile() {
         m_watcher.removePaths(m_watcher.files());
 }
 
+void Backend::startPlayer() {
+    ensurePlayer();
+    // Setting the source the player already has does nothing, so reopening
+    // the same file clears it first.
+    if (m_player->source() == m_source)
+        m_player->setSource(QUrl());
+    m_player->setSource(m_source);
+    m_player->setLoops(m_looping ? QMediaPlayer::Infinite : QMediaPlayer::Once);
+    m_player->setPlaybackRate(m_rate);
+    // A folder opens on its grid, so its first video waits, paused, until
+    // it's picked.
+    if (m_heldBehindGrid)
+        m_player->pause();
+    else
+        m_player->play();
+}
+
 void Backend::load(int index) {
     if (index < 0 || index >= m_playlist.size())
         return;
@@ -587,51 +607,71 @@ void Backend::load(int index) {
         loadPicture(item);
         return;
     }
-    ensurePlayer();
     resetFile();
     m_source = QUrl::fromUserInput(item, QDir::currentPath(), QUrl::AssumeLocalFile);
 
     if (m_source.isLocalFile()) {
         const QString path = m_source.toLocalFile();
         if (!QFileInfo(path).isReadable()) {
-            m_player->setSource(QUrl());
+            if (m_player)
+                m_player->setSource(QUrl());
             m_problem = QFileInfo::exists(path) ? Problem::Unreadable : Problem::Missing;
             buildInfo();
             emitFileChanged();
             return;
         }
         m_pendingResume = m_positions.lookup(path);
-        // ffprobe and the look for subtitle files beside it run beside the
-        // player's own opening of the file, so chapters and track details
-        // arrive without holding up the picture.
+        // Qt Multimedia's FFmpeg backend caches QT_FFMPEG_DECODING_HW_DEVICE_TYPES
+        // once per process when the first QMediaPlayer is constructed. Probe the
+        // first local file before creating the player so an AV1 clip on a GPU
+        // without hardware AV1 decode falls back to software (libdav1d) instead of
+        // showing a black picture. Because Qt's cache is process-wide, this choice
+        // applies for the session (a later H.264 file after an AV1-first start stays
+        // in software, and an AV1 file opened after an H.264-first start keeps Qt's
+        // already-cached hardware setting).
+        const bool deferPlayer = !m_player && !qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+        m_heldBehindGrid = hold;
+        m_pendingStart = deferPlayer;
+        // ffprobe and sidecar subtitle discovery run on a worker; for subsequent
+        // files (once the player exists) they run beside playback without holding
+        // up the picture, while the first local file waits so AV1 hardware support
+        // can be checked before QMediaPlayer initializes.
         const quint64 generation = m_generation;
         const auto cancelled = m_cancel;
         QPointer<Backend> self(this);
-        (void)QtConcurrent::run([self, path, generation, cancelled] {
+        (void)QtConcurrent::run([self, path, generation, cancelled, deferPlayer] {
             QEventLoopLocker keepRunning;
             const probe::Info info = probe::run(path, 15000, cancelled.get());
             const QList<subtitles::Sidecar> sidecars = subtitles::find(path);
-            QMetaObject::invokeMethod(qApp, [self, info, sidecars, generation] {
+            bool disableHwDecode = false;
+            if (deferPlayer && !(cancelled && *cancelled)) {
+                const probe::Stream *video = info.video();
+                if (video && video->codec == "av1"
+                    && !probe::supportsHardwareAv1(path, video->index, 3000, cancelled.get()))
+                    disableHwDecode = true;
+            }
+            QMetaObject::invokeMethod(qApp, [self, info, sidecars, generation, disableHwDecode] {
                 if (self)
-                    self->onProbed(info, sidecars, generation);
+                    self->onProbed(info, sidecars, generation, disableHwDecode);
             }, Qt::QueuedConnection);
         });
+        if (deferPlayer) {
+            emitFileChanged();
+            return;
+        }
     } else {
         m_probed = true;
     }
 
-    // Setting the source the player already has does nothing, so reopening
-    // the same file clears it first.
+    m_heldBehindGrid = hold;
+    ensurePlayer();
     if (m_player->source() == m_source)
         m_player->setSource(QUrl());
     m_player->setSource(m_source);
     m_player->setLoops(m_looping ? QMediaPlayer::Infinite : QMediaPlayer::Once);
     m_player->setPlaybackRate(m_rate);
     emitFileChanged();
-    // A folder opens on its grid, so its first video waits, paused, until
-    // it's picked.
-    m_heldBehindGrid = hold;
-    if (hold)
+    if (m_heldBehindGrid)
         m_player->pause();
     else
         m_player->play();
@@ -802,7 +842,8 @@ void Backend::onStatus() {
     emit statusChanged();
 }
 
-void Backend::onProbed(const probe::Info &info, const QList<subtitles::Sidecar> &sidecars, quint64 generation) {
+void Backend::onProbed(const probe::Info &info, const QList<subtitles::Sidecar> &sidecars, quint64 generation,
+                       bool disableHwDecode) {
     if (generation != m_generation)
         return;
     m_probe = info;
@@ -827,6 +868,17 @@ void Backend::onProbed(const probe::Info &info, const QList<subtitles::Sidecar> 
     buildInfo();
     emit metadataChanged();
     emit infoChanged();
+    if (m_pendingStart) {
+        m_pendingStart = false;
+        // Mutating the environment on the GUI thread before any QMediaPlayer or
+        // audio thread exists; child tools launched via edit() strip it back out.
+        if (disableHwDecode && !m_player && !qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES")) {
+            qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "");
+            m_disabledHwDecode = true;
+        }
+        startPlayer();
+        emit statusChanged();
+    }
     chooseTracks();
 }
 
@@ -1246,6 +1298,10 @@ void Backend::applyBoost() {
 }
 
 void Backend::togglePlay() {
+    if (m_pendingStart) {
+        m_heldBehindGrid = !m_heldBehindGrid;
+        return;
+    }
     if (!m_player)
         return;
     if (playing())
@@ -1255,7 +1311,14 @@ void Backend::togglePlay() {
 }
 
 void Backend::play() {
-    if (!m_player || m_picture)
+    if (m_picture)
+        return;
+    if (m_pendingStart) {
+        m_heldBehindGrid = false;
+        m_stopped = false;
+        return;
+    }
+    if (!m_player)
         return;
     m_stopped = false;
     if (m_ended) {
@@ -1267,11 +1330,20 @@ void Backend::play() {
 }
 
 void Backend::pause() {
+    if (m_pendingStart) {
+        m_heldBehindGrid = true;
+        return;
+    }
     if (m_player)
         m_player->pause();
 }
 
 void Backend::stop() {
+    if (m_pendingStart) {
+        m_heldBehindGrid = true;
+        m_stopped = true;
+        return;
+    }
     if (!m_player)
         return;
     rememberPosition();
@@ -1504,7 +1576,15 @@ void Backend::edit() {
     if (tool.isEmpty() || !m_source.isLocalFile())
         return;
     pause();
-    if (QProcess::startDetached(tool, {m_source.toLocalFile()}))
+    QProcess editor;
+    editor.setProgram(tool);
+    editor.setArguments({m_source.toLocalFile()});
+    if (m_disabledHwDecode) {
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.remove(QStringLiteral("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+        editor.setProcessEnvironment(env);
+    }
+    if (editor.startDetached())
         emit notice(tr("Opened in %1").arg(name));
     else
         emit notice(tr("%1 could not be started.").arg(name));
@@ -1673,6 +1753,11 @@ void Backend::close() {
     // and stopping the player moves it back to the start.
     rememberPosition();
     m_loaded = false;
+    m_pendingStart = false;
+    {
+        QMutexLocker locker(&m_frameLock);
+        ++m_generation;
+    }
     m_previews.cancel();
     m_previewTimer.stop();
     if (m_cancel)

@@ -154,6 +154,31 @@ Info run(const QString &path, int timeoutMs, const std::atomic_bool *cancelled) 
     return parse(process.readAllStandardOutput(), path);
 }
 
+bool supportsHardwareAv1(const QString &path, int streamIndex, int timeoutMs, const std::atomic_bool *cancelled) {
+    if (cancelled && *cancelled)
+        return true;
+    const QString ffmpeg = toolPath("ffmpeg");
+    if (ffmpeg.isEmpty())
+        return true;
+    const QString streamMap = streamIndex >= 0 ? QStringLiteral("0:%1").arg(streamIndex) : QStringLiteral("0:V:0");
+    QProcess process;
+    process.start(ffmpeg, {"-nostdin", "-v", "error", "-xerror", "-hwaccel", "auto", "-c:v", "av1",
+                           "-i", QStringLiteral("file:") + path, "-map", streamMap, "-frames:v", "1",
+                           "-f", "null", "-"});
+    if (!process.waitForStarted(5000))
+        return true;
+    QElapsedTimer clock;
+    clock.start();
+    while (!process.waitForFinished(100) && process.state() != QProcess::NotRunning) {
+        if ((cancelled && *cancelled) || clock.elapsed() > timeoutMs) {
+            process.kill();
+            process.waitForFinished(1000);
+            return true;
+        }
+    }
+    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+}
+
 QString shortLanguage(const QString &code) {
     if (code.size() != 3)
         return code.toLower();
