@@ -20,6 +20,7 @@
 #include "cli.h"
 #include "inhibit.h"
 #include "mpris.h"
+#include "picture.h"
 #include "playlist.h"
 #include "probe.h"
 #include "thumbnails.h"
@@ -37,6 +38,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("omaview");
+    picture::raiseAllocationLimit();
 
     if (command)
         return runCli(app.arguments());

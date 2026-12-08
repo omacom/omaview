@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QImageReader>
+#include <QScopeGuard>
 #include <QtEndian>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -462,6 +464,39 @@ private slots:
         QVERIFY(picture::read(dir.filePath("clear.png")).transparent);
         QVERIFY(write(dir.filePath("broken.png"), "not a picture"));
         QVERIFY(!picture::read(dir.filePath("broken.png")).ok());
+    }
+
+    void largePicturesOverQtDefaultLimitLoad() {
+        bool envPinned = false;
+        qEnvironmentVariableIntValue("QT_IMAGEIO_MAXALLOC", &envPinned);
+        if (envPinned)
+            QSKIP("QT_IMAGEIO_MAXALLOC pins QImageReader::allocationLimit() for this process");
+
+        const int previousLimit = QImageReader::allocationLimit();
+        const auto restore = qScopeGuard([&] { QImageReader::setAllocationLimit(previousLimit); });
+
+        // Does not lower an already higher or unlimited cap.
+        QImageReader::setAllocationLimit(0);
+        picture::raiseAllocationLimit();
+        QCOMPARE(QImageReader::allocationLimit(), 0);
+        QImageReader::setAllocationLimit(2048);
+        picture::raiseAllocationLimit();
+        QCOMPARE(QImageReader::allocationLimit(), 2048);
+
+        // A ~70 MP JPEG (~267 MB RGBA) exceeds Qt's default 256 MB cap.
+        QTemporaryDir dir;
+        QVERIFY(ffmpeg(dir.path(), {"-f", "lavfi", "-i", "color=c=0x224488:s=10000x7000:d=1",
+                                    "-frames:v", "1", "-q:v", "10", "large.jpg"}));
+        const QString large = dir.filePath("large.jpg");
+        QImageReader::setAllocationLimit(256);
+        const picture::Info info = picture::read(large);
+        QVERIFY2(info.ok(), qPrintable(info.error));
+        QCOMPARE(info.size, QSize(10000, 7000));
+        QVERIFY(picture::load(large).isNull());
+
+        picture::raiseAllocationLimit();
+        QCOMPARE(QImageReader::allocationLimit(), 1024);
+        QCOMPARE(picture::load(large).size(), QSize(10000, 7000));
     }
 
     void aPhonesPortraitClipIsTall() {

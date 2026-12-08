@@ -85,6 +85,7 @@ Backend::Backend(QObject *parent) : Backend(Options{}, parent) {}
 
 Backend::Backend(const Options &options, QObject *parent)
     : QObject(parent), m_options(options), m_positions(options.positionsPath) {
+    picture::raiseAllocationLimit();
     if (m_options.picker) {
         m_picker = m_options.picker;
     } else {
