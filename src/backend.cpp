@@ -1284,8 +1284,7 @@ void Backend::stop() {
 void Backend::setPosition(qint64 ms) {
     if (!m_player || !m_seekable)
         return;
-    const qint64 limit = m_duration > 0 ? m_duration : ms;
-    ms = std::clamp<qint64>(ms, 0, limit);
+    ms = m_duration > 0 ? std::clamp<qint64>(ms, 0, m_duration) : std::max<qint64>(0, ms);
     if (m_ended && ms < m_duration) {
         m_ended = false;
         emit statusChanged();

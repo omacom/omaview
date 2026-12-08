@@ -817,6 +817,45 @@ private slots:
         backend.close();
     }
 
+    void seekingBackwardWithoutDurationClampsToZero() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.seekable(), 10000);
+        backend.pause();
+        backend.startOver();
+        QCOMPARE(backend.position(), qint64(0));
+
+        auto *player = backend.findChild<QMediaPlayer *>();
+        QVERIFY(player != nullptr);
+        emit player->durationChanged(0);
+        QCOMPARE(backend.duration(), qint64(0));
+
+        // Backward seek from 0 with no duration must clamp to 0 instead of
+        // passing a negative upper bound to std::clamp.
+        backend.seekBy(-5000);
+        QCOMPARE(backend.position(), qint64(0));
+        backend.seek(-1000);
+        QCOMPARE(backend.position(), qint64(0));
+
+        // Positive seeks still work when duration is unknown, and seeking back
+        // past 0 clamps cleanly.
+        backend.seek(2000);
+        QCOMPARE(backend.position(), qint64(2000));
+        backend.seekBy(-5000);
+        QCOMPARE(backend.position(), qint64(0));
+
+        emit player->durationChanged(-1);
+        QCOMPARE(backend.duration(), qint64(-1));
+        backend.seekBy(-5000);
+        QCOMPARE(backend.position(), qint64(0));
+        backend.close();
+    }
+
     void severalFilesAreThePlaylist() {
         QTemporaryDir state;
         Backend::Options options;
