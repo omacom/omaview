@@ -397,6 +397,9 @@ void Backend::ensurePlayer() {
     connect(m_player, &QMediaPlayer::hasVideoChanged, this, [this](bool video) {
         m_hasVideo = video;
         emit hasVideoChanged();
+        // Resolution metadata can already be present before a frame decodes.
+        if (video && m_videoSize.isEmpty())
+            updateMetadata();
     });
     connect(m_player, &QMediaPlayer::tracksChanged, this, &Backend::onTracks);
     connect(m_player, &QMediaPlayer::metaDataChanged, this, &Backend::updateMetadata);
@@ -766,6 +769,9 @@ void Backend::onStatus() {
                 m_hasVideo = m_player->hasVideo();
                 emit hasVideoChanged();
             }
+            // Pick up resolution metadata when the stream becomes ready before a frame decodes.
+            if (m_hasVideo && m_videoSize.isEmpty())
+                updateMetadata();
             // Nor do these when a picture came between two videos as long.
             if (m_duration != m_player->duration()) {
                 m_duration = m_player->duration();
@@ -824,6 +830,16 @@ void Backend::onProbed(const probe::Info &info, const QList<subtitles::Sidecar> 
         m_title = m_probe.title;
     if (m_artist.isEmpty() && !m_probe.artist.isEmpty())
         m_artist = m_probe.artist;
+    if (const probe::Stream *video = m_probe.video();
+        video && m_videoSize.isEmpty() && video->width > 0 && video->height > 0) {
+        // A video paused before its first frame is decoded has no size from Qt
+        // until it plays; ffprobe's, turned as a phone's portrait clip shows.
+        QSize size(video->width, video->height);
+        if (std::abs(video->rotation) % 180 == 90)
+            size.transpose();
+        m_videoSize = size;
+        emit videoSizeChanged();
+    }
     buildInfo();
     emit metadataChanged();
     emit infoChanged();
@@ -1685,14 +1701,8 @@ void Backend::close() {
 void Backend::startPreviews() {
     if (!m_previewsWanted || !m_source.isLocalFile() || !m_seekable || !m_hasVideo || m_duration <= 0)
         return;
-    QSize size = m_videoSize;
-    if (const probe::Stream *video = m_probe.video(); size.isEmpty() && video) {
-        size = QSize(video->width, video->height);
-        if (std::abs(video->rotation) % 180 == 90)
-            size.transpose();
-    }
-    if (size.isEmpty())
+    if (m_videoSize.isEmpty())
         return;
     m_previewsWanted = false;
-    m_previews.start(m_source.toLocalFile(), m_duration / 1000.0, size);
+    m_previews.start(m_source.toLocalFile(), m_duration / 1000.0, m_videoSize);
 }

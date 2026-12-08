@@ -479,6 +479,24 @@ private slots:
         backend.open({turned});
         QTRY_VERIFY_WITH_TIMEOUT(backend.videoSize().isValid(), 10000);
         QVERIFY(backend.videoSize().height() > backend.videoSize().width());
+        // Still tall once decoded frames are arriving and their queued size update has run.
+        QTRY_VERIFY_WITH_TIMEOUT(backend.currentFrame().isValid() && backend.position() > 0, 10000);
+        QCoreApplication::processEvents();
+        QVERIFY(backend.videoSize().height() > backend.videoSize().width());
+    }
+
+    void pausedVideoStillKnowsItsSize() {
+        // Pausing before the first frame decodes (e.g. opening straight to the
+        // grid) still reports the video's size so the window can size to it.
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({m_clip});
+        backend.pause();
+        QTRY_COMPARE_WITH_TIMEOUT(backend.videoSize(), QSize(320, 180), 10000);
     }
 
     void aFolderWaitsOnlyOnItsFirstFile() {
