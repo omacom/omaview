@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include <QAudioDevice>
 #include <QAudioOutput>
 #include <QBuffer>
 #include <QClipboard>
@@ -9,6 +10,7 @@
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QLocale>
+#include <QMediaDevices>
 #include <QMediaMetaData>
 #include <QMediaPlayer>
 #include <QMutexLocker>
@@ -296,6 +298,22 @@ void Backend::ensurePlayer() {
         m_audio = new QAudioOutput(this);
         m_player->setAudioOutput(m_audio);
         applyVolume();
+        // Qt plays on the output that was the default when the player was
+        // made, and PipeWire won't move the stream to another: it's tied to
+        // that output. So the default is followed here, as it changes or as
+        // the output in use goes away, and a boost is set again on the new
+        // stream, which starts at its own level.
+        auto *devices = new QMediaDevices(m_audio);
+        connect(devices, &QMediaDevices::audioOutputsChanged, m_audio, [this] {
+            const QAudioDevice wanted = QMediaDevices::defaultAudioOutput();
+            if (wanted.isNull() || wanted == m_audio->device())
+                return;
+            m_audio->setDevice(wanted);
+            if (m_boosted || m_volume > 1.0) {
+                m_boostAgain = true;
+                m_boostTimer.start(250);
+            }
+        });
     }
     // The player draws into a sink of ours, which hands each frame on to the
     // window's and keeps the subtitle text, so the window draws embedded and
