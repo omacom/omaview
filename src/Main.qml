@@ -70,6 +70,7 @@ ApplicationWindow {
         { keys: "↑ ↓", action: qsTr("Louder or quieter") },
         { keys: "M", action: qsTr("Mute") },
         { keys: "R", action: qsTr("Loop, or stop looping") },
+        { keys: "L", action: qsTr("Loop between A and B") },
         { keys: "C", action: qsTr("Next subtitles, or off") },
         { keys: "A", action: qsTr("Next audio track") },
         { keys: "Ctrl+S", action: qsTr("Save the frame") },
@@ -353,6 +354,7 @@ ApplicationWindow {
     Shortcut { sequences: ["-", "_"]; enabled: win.picture; onActivated: pictureView.zoomBy(0.8) }
     // R turns a picture, and loops a video or a song.
     Shortcut { sequence: "R"; enabled: backend.hasMedia; onActivated: win.picture ? backend.rotate(90) : backend.toggleLoop() }
+    Shortcut { sequence: "L"; enabled: win.playable; onActivated: backend.cycleAbLoop() }
     Shortcut { sequence: "Shift+R"; enabled: win.picture; onActivated: backend.rotate(-90) }
     Shortcut { sequence: ","; enabled: win.playable; onActivated: { backend.stepFrame(-1) } }
     Shortcut { sequence: "."; enabled: win.playable; onActivated: { backend.stepFrame(1) } }

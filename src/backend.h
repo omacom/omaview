@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QMutex>
@@ -66,6 +67,10 @@ class Backend : public QObject {
     // PipeWire's wpctl is at hand to raise the stream past what Qt allows.
     Q_PROPERTY(double maxVolume READ maxVolume CONSTANT)
     Q_PROPERTY(bool looping READ looping NOTIFY loopingChanged)
+    // The A-B loop's ends, -1 when unset; active once both are set.
+    Q_PROPERTY(qint64 loopStart READ loopStart NOTIFY abLoopChanged)
+    Q_PROPERTY(qint64 loopEnd READ loopEnd NOTIFY abLoopChanged)
+    Q_PROPERTY(bool abLoopActive READ abLoopActive NOTIFY abLoopChanged)
     Q_PROPERTY(double rate READ rate NOTIFY rateChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool stopped READ stopped NOTIFY playingChanged)
@@ -127,6 +132,9 @@ public:
     double volume() const { return m_volume; }
     double maxVolume() const { return m_maxVolume; }
     bool looping() const { return m_looping; }
+    qint64 loopStart() const { return m_loopStart; }
+    qint64 loopEnd() const { return m_loopEnd; }
+    bool abLoopActive() const { return m_loopStart >= 0 && m_loopEnd > m_loopStart; }
     bool muted() const { return m_muted; }
     double rate() const { return m_rate; }
     // Translated when read, so a language switch re-renders it.
@@ -179,6 +187,10 @@ public:
     Q_INVOKABLE void toggleMute();
     // Plays the file over and over, and every file after it, until turned off.
     Q_INVOKABLE void toggleLoop();
+    // Sets A, then B, then clears the A-B loop, as mpv's l does. While it is
+    // set, the part between them plays over and over.
+    Q_INVOKABLE void cycleAbLoop();
+    Q_INVOKABLE void clearAbLoop();
     Q_INVOKABLE void cycleSubtitles();
     Q_INVOKABLE void cycleAudio();
     Q_INVOKABLE bool next();
@@ -242,6 +254,7 @@ signals:
     // waiting for a file.
     void nothingToOpen();
     void loopingChanged();
+    void abLoopChanged();
     void rateChanged();
     void errorChanged();
     void subtitleTextChanged();
@@ -306,6 +319,8 @@ private:
     void openItems(const QStringList &items, bool folder);
     void applyBoost();
     void startPreviews();
+    void syncPlayerLoops();
+    void wrapAbLoop();
 
     Options m_options;
     std::unique_ptr<FilePicker> m_ownPicker;
@@ -367,6 +382,16 @@ private:
     QTimer m_boostTimeout;
     QTimer m_boostTimer;
     bool m_looping = false;
+    qint64 m_loopStart = -1;
+    qint64 m_loopEnd = -1;
+    // A seek across B is in flight: back before B (a wrap to A or a manual
+    // seek) or past it. Stale positions from the old side are ignored until
+    // it lands.
+    enum class AbLoopSeek { None, Wrap, Bypass };
+    AbLoopSeek m_abLoopSeek = AbLoopSeek::None;
+    QElapsedTimer m_abLoopSeekTimer;
+    // A seek past B lets playback go on there, until a seek back before B.
+    bool m_abLoopBypassed = false;
     bool m_holdPlayback = false;
     bool m_heldBehindGrid = false;
     bool m_muted = false;
