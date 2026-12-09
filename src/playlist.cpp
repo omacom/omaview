@@ -25,12 +25,14 @@ const QSet<QString> &audioExtensions() {
     return set;
 }
 
-// Whatever Qt's image plugins read here, so installing kimageformats brings
-// HEIC, AVIF and JPEG XL without a change to Omaview. PDF is a document, not a
-// picture, though Qt's PDF module offers it as an image format.
+// Whatever Qt's image plugins read here, plus HEIF/HEIC, AVIF and JPEG XL,
+// which Omaview decodes through ffmpeg when kimageformats isn't installed. PDF
+// is a document, not a picture, though Qt's PDF module offers it as an image
+// format.
 const QSet<QString> &pictureExtensions() {
     static const QSet<QString> set = [] {
-        QSet<QString> found{"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"};
+        QSet<QString> found{"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg",
+                            "heic", "heif", "hif", "avif", "jxl"};
         for (const QByteArray &format : QImageReader::supportedImageFormats())
             found << QString::fromLatin1(format).toLower();
         found.remove("pdf");

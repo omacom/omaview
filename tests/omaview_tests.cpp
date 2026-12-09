@@ -377,11 +377,14 @@ private slots:
                 found << QFileInfo(path).fileName();
             return found;
         };
-        // HEIC counts only where an image plugin reads it, and a PDF never.
-        const bool heic = playlist::picture("x.heic");
-        QStringList photos{"IMG_1.png", "IMG_2.jpg", "IMG_3.mov"};
-        if (heic)
-            photos << "IMG_10.HEIC";
+        // HEIC/HEIF/AVIF/JXL always count as pictures (decoded via Qt plugins or
+        // ffmpeg), and a PDF never.
+        QVERIFY(playlist::picture("x.heic"));
+        QVERIFY(playlist::picture("x.HEIF"));
+        QVERIFY(playlist::picture("x.hif"));
+        QVERIFY(playlist::picture("x.avif"));
+        QVERIFY(playlist::picture("x.jxl"));
+        const QStringList photos{"IMG_1.png", "IMG_2.jpg", "IMG_3.mov", "IMG_10.HEIC"};
         QCOMPARE(names("IMG_2.jpg"), photos);
         QCOMPARE(names("memo.m4a"), (QStringList{"IMG_3.mov", "memo.m4a"}));
         QCOMPARE(playlist::kind("scan.pdf"), playlist::Kind::None);
@@ -454,6 +457,17 @@ private slots:
         QCOMPARE(info.exif.iso, 400);
         QCOMPARE(picture::load(m_picture).size(), QSize(400, 600));
         QCOMPARE(picture::load(m_picture, 90).size(), QSize(600, 400));
+        QString thumbError;
+        const QImage thumb = picture::load(m_picture, 0, &thumbError, nullptr, QSize(100, 100));
+        QVERIFY2(!thumb.isNull(), qPrintable(thumbError));
+        QCOMPARE(thumb.size(), QSize(100, 150));
+        std::atomic_bool cancelled{true};
+        QString cancelError;
+        QVERIFY(picture::load(m_picture, 0, &cancelError, &cancelled).isNull());
+        QVERIFY(cancelError.isEmpty());
+        const picture::Info cancelledInfo = picture::read(m_picture, &cancelled);
+        QVERIFY(cancelledInfo.ok());
+        QVERIFY(cancelledInfo.size.isEmpty());
 
         QTemporaryDir dir;
         QImage clear(32, 16, QImage::Format_ARGB32);
@@ -462,6 +476,121 @@ private slots:
         QVERIFY(picture::read(dir.filePath("clear.png")).transparent);
         QVERIFY(write(dir.filePath("broken.png"), "not a picture"));
         QVERIFY(!picture::read(dir.filePath("broken.png")).ok());
+    }
+
+    void heicPhotosAreReadAndDecodedAsPictures() {
+        QTemporaryDir dir;
+        const QByteArray exifTiff = fixtures::tiff(
+            {fixtures::ascii(0x010F, "Apple"), fixtures::ascii(0x0110, "iPhone 16 Pro")},
+            {fixtures::rational(0x829A, 1, 120), fixtures::rational(0x829D, 18, 10), fixtures::shortTag(0x8827, 64),
+             fixtures::ascii(0x9003, "2026:07:14 18:30:05"), fixtures::rational(0x920A, 68, 10),
+             fixtures::shortTag(0xA405, 24), fixtures::ascii(0xA434, "iPhone 16 Pro back triple camera")});
+        const QString heic = dir.filePath("IMG_1234.HEIC");
+        QVERIFY(fixtures::heicGrid(dir.path(), heic, exifTiff));
+
+        // Classified as a picture, never a video.
+        QCOMPARE(playlist::kind(heic), playlist::Kind::Picture);
+        QVERIFY(playlist::picture(heic));
+
+        // Metadata and EXIF are read without starting the video player.
+        const picture::Info info = picture::read(heic);
+        QVERIFY2(info.ok(), qPrintable(info.error));
+        QCOMPARE(info.format, QString("HEIF"));
+        QCOMPARE(info.size, QSize(100, 120));  // 120x100 cropped grid turned 90 deg CCW
+        QVERIFY(!info.animated && !info.vector);
+        QCOMPARE(info.exif.camera(), QString("Apple iPhone 16 Pro"));
+        QCOMPARE(info.exif.iso, 64);
+        QCOMPARE(info.exif.focal35, 24);
+        QCOMPARE(info.exif.taken, QDateTime(QDate(2026, 7, 14), QTime(18, 30, 5)));
+
+        // Decoding stitches all 4 tiles, crops, rotates upright, and ignores the
+        // earlier 32x24 gray thumbnail stream.
+        QString error;
+        const QImage decoded = picture::load(heic, 0, &error);
+        QVERIFY2(!decoded.isNull(), qPrintable(error));
+        QCOMPARE(decoded.size(), QSize(100, 120));
+        // 2x2 grid (TL=red, TR=green, BL=blue, BR=yellow) rotated 90 deg CCW:
+        // TL=green, TR=yellow, BL=red, BR=blue.
+        const QColor tl = decoded.pixelColor(10, 10);
+        const QColor tr = decoded.pixelColor(90, 10);
+        const QColor bl = decoded.pixelColor(10, 110);
+        const QColor br = decoded.pixelColor(90, 110);
+        QVERIFY2(tl.green() > 100 && tl.red() < 40 && tl.blue() < 40, qPrintable(tl.name()));
+        QVERIFY2(tr.red() > 200 && tr.green() > 200 && tr.blue() < 40, qPrintable(tr.name()));
+        QVERIFY2(bl.red() > 200 && bl.green() < 40 && bl.blue() < 40, qPrintable(bl.name()));
+        QVERIFY2(br.blue() > 200 && br.red() < 40 && br.green() < 40, qPrintable(br.name()));
+        QCOMPARE(picture::load(heic, 90).size(), QSize(120, 100));
+
+        // Thumbnail downscaling via -s WxH preserves upright orientation and quadrant colors,
+        // and a cancelled load returns immediately with no error.
+        const QImage thumb = picture::load(heic, 0, &error, nullptr, QSize(50, 50), /*lowPriority=*/true);
+        QVERIFY2(!thumb.isNull(), qPrintable(error));
+        QCOMPARE(thumb.size(), QSize(50, 60));
+        const QColor ttl = thumb.pixelColor(5, 5);
+        const QColor tbr = thumb.pixelColor(45, 55);
+        QVERIFY2(ttl.green() > 100 && ttl.red() < 40 && ttl.blue() < 40, qPrintable(ttl.name()));
+        QVERIFY2(tbr.blue() > 200 && tbr.red() < 40 && tbr.green() < 40, qPrintable(tbr.name()));
+        std::atomic_bool cancelled{true};
+        QString cancelError;
+        QVERIFY(picture::load(heic, 0, &cancelError, &cancelled, QSize(50, 50), true).isNull());
+        QVERIFY(cancelError.isEmpty());
+
+        // Opening in Backend stays on the picture path and never creates QMediaPlayer.
+        Backend::Options options;
+        options.positionsPath = dir.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({heic});
+        QVERIFY(backend.isPicture());
+        QVERIFY(!backend.playerReady());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.pictureSource().isEmpty(), 10000);
+        QCOMPARE(backend.error(), QString());
+        QCOMPARE(backend.pictureSize(), QSize(100, 120));
+        QStringList rows;
+        for (const QVariant &row : backend.info())
+            rows << row.toMap().value("label").toString() + ": " + row.toMap().value("value").toString();
+        QVERIFY2(rows.contains("Format: HEIF"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Dimensions: 100 × 120"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Camera: Apple iPhone 16 Pro"), qPrintable(rows.join('\n')));
+
+        // A corrupt .heic and an MP4 video renamed to .heic are still kept off
+        // the video player and fail cleanly as unreadable pictures.
+        const QString brokenHeic = dir.filePath("broken.heic");
+        QVERIFY(write(brokenHeic, "not a heic"));
+        QVERIFY(!picture::read(brokenHeic).ok());
+        backend.open({brokenHeic});
+        QVERIFY(backend.isPicture());
+        QVERIFY(!backend.playerReady());
+        QTRY_COMPARE_WITH_TIMEOUT(backend.error(), QString("Its format isn't one Omaview can show."), 10000);
+
+        const QString disguisedMp4 = dir.filePath("video.heic");
+        QVERIFY(ffmpeg(dir.path(), {"-f", "lavfi", "-i", "color=c=blue:s=64x64:d=0.2",
+                                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "video.mp4"}));
+        QVERIFY(QFile::copy(dir.filePath("video.mp4"), disguisedMp4));
+        QCOMPARE(playlist::kind(dir.filePath("video.mp4")), playlist::Kind::Video);
+        QVERIFY(!picture::read(disguisedMp4).ok());
+
+        // AVIF and JPEG XL also read and decode cleanly as still pictures.
+        const QString avif = dir.filePath("photo.avif");
+        if (ffmpeg(dir.path(), {"-f", "lavfi", "-i", "testsrc2=size=64x48:d=0.04", "-frames:v", "1",
+                                "-c:v", "libaom-av1", "-still-picture", "1", avif})) {
+            const picture::Info avifInfo = picture::read(avif);
+            QVERIFY2(avifInfo.ok(), qPrintable(avifInfo.error));
+            QCOMPARE(avifInfo.format, QString("AVIF"));
+            QCOMPARE(avifInfo.size, QSize(64, 48));
+            QCOMPARE(picture::load(avif).size(), QSize(64, 48));
+        }
+        const QString jxl = dir.filePath("photo.jxl");
+        if (ffmpeg(dir.path(), {"-f", "lavfi", "-i", "testsrc2=size=64x48:d=0.04", "-frames:v", "1",
+                                "-c:v", "libjxl", jxl})) {
+            const picture::Info jxlInfo = picture::read(jxl);
+            QVERIFY2(jxlInfo.ok(), qPrintable(jxlInfo.error));
+            QCOMPARE(jxlInfo.format, QString("JPEG XL"));
+            QCOMPARE(jxlInfo.size, QSize(64, 48));
+            QCOMPARE(picture::load(jxl).size(), QSize(64, 48));
+        }
+        backend.close();
     }
 
     void aPhonesPortraitClipIsTall() {

@@ -20,6 +20,7 @@
 #include "cli.h"
 #include "inhibit.h"
 #include "mpris.h"
+#include "picture.h"
 #include "playlist.h"
 #include "probe.h"
 #include "thumbnails.h"
@@ -85,6 +86,7 @@ int main(int argc, char *argv[]) {
     // A folder opens on its grid, at the size of its tiles, once it's listed.
     engine.setInitialProperties({{"opening", !files.isEmpty()}, {"holding", picture || measure || folder}});
     engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("picture", new PictureProvider);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
