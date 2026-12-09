@@ -11,6 +11,8 @@ Item {
     readonly property real fraction: backend.duration > 0 ? Math.min(1, backend.position / backend.duration) : 0
     property real dragFraction: -1
     readonly property real shownFraction: dragFraction >= 0 ? dragFraction : fraction
+    readonly property real loopStartFraction: backend.loopStart >= 0 && backend.duration > 0 ? Math.min(1, backend.loopStart / backend.duration) : -1
+    readonly property real loopEndFraction: backend.loopEnd >= 0 && backend.duration > 0 ? Math.min(1, backend.loopEnd / backend.duration) : -1
     readonly property real hoverFraction: hover.hovered && width > 0 ? Math.max(0, Math.min(1, hover.point.position.x / width)) : -1
     LayoutMirroring.enabled: false
     LayoutMirroring.childrenInherit: true
@@ -26,10 +28,42 @@ Item {
         color: Qt.rgba(1, 1, 1, timeline.expanded ? 0.22 : 0.14)
         visible: timeline.usable
 
+        // The A-B loop: the part that repeats, under the progress, and its
+        // ends as white ticks over it.
+        Rectangle {
+            objectName: "abLoopRange"
+            visible: backend.abLoopActive && timeline.usable
+            x: track.width * timeline.loopStartFraction
+            width: Math.max(0, Math.min(Math.max(2, track.width * (timeline.loopEndFraction - timeline.loopStartFraction)), track.width - x))
+            height: parent.height
+            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.45)
+        }
         Rectangle {
             height: parent.height
             width: parent.width * timeline.shownFraction
             color: theme.accent
+        }
+        Rectangle {
+            objectName: "abLoopStartMarker"
+            visible: timeline.loopStartFraction >= 0 && timeline.usable
+            width: 2
+            height: timeline.expanded ? 13 : track.height
+            radius: 1
+            color: "white"
+            anchors.verticalCenter: parent.verticalCenter
+            x: Math.max(0, Math.min(track.width - width, track.width * timeline.loopStartFraction - width / 2))
+            z: 1
+        }
+        Rectangle {
+            objectName: "abLoopEndMarker"
+            visible: timeline.loopEndFraction >= 0 && timeline.usable
+            width: 2
+            height: timeline.expanded ? 13 : track.height
+            radius: 1
+            color: "white"
+            anchors.verticalCenter: parent.verticalCenter
+            x: Math.max(0, Math.min(track.width - width, track.width * timeline.loopEndFraction - width / 2))
+            z: 1
         }
         Repeater {
             model: timeline.expanded ? backend.chapters : []
@@ -50,6 +84,7 @@ Item {
             color: theme.accent
             x: track.width * timeline.shownFraction - 7
             anchors.verticalCenter: parent.verticalCenter
+            z: 2
         }
     }
 

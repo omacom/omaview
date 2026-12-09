@@ -236,6 +236,17 @@ Item {
                 checked: backend.looping
                 onClicked: backend.toggleLoop()
             }
+            // Only while an A-B loop is set, so the bar is as it was without one.
+            ControlButton {
+                objectName: "abLoopButton"
+                visible: backend.loopStart >= 0
+                icon: "loop"
+                text: backend.abLoopActive ? "A–B" : "A…"
+                checked: backend.abLoopActive
+                label: qsTr("Loop between A and B")
+                shortcut: "L"
+                onClicked: backend.cycleAbLoop()
+            }
             ControlButton {
                 visible: overlay.medium || backend.rate !== 1
                 text: backend.rate.toLocaleString(Qt.locale(), 'f', backend.rate * 4 % 4 === 0 ? 0 : 2) + "×"
