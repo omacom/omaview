@@ -17,6 +17,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "bindings.h"
 #include "cli.h"
 #include "inhibit.h"
 #include "mpris.h"
@@ -83,7 +84,8 @@ int main(int argc, char *argv[]) {
     const bool folder = firstUrl.isLocalFile() && QFileInfo(firstUrl.toLocalFile()).isDir();
     const bool measure = !picture && !folder && firstUrl.isLocalFile();
     // A folder opens on its grid, at the size of its tiles, once it's listed.
-    engine.setInitialProperties({{"opening", !files.isEmpty()}, {"holding", picture || measure || folder}});
+    engine.setInitialProperties({{"opening", !files.isEmpty()}, {"holding", picture || measure || folder},
+                                 {"bindings", loadBindings(bindingsPath())}});
     engine.addImageProvider("thumbnail", new ThumbnailProvider);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())

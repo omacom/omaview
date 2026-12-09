@@ -142,14 +142,6 @@ Item {
         }
     }
 
-    WheelHandler {
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        onWheel: event => {
-            const steps = event.angleDelta.y / 120
-            if (steps !== 0)
-                view.zoomBy(Math.pow(1.25, steps), point.position.x, point.position.y)
-        }
-    }
     PinchHandler {
         target: null
         property real startRatio: 1

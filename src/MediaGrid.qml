@@ -13,10 +13,23 @@ FocusScope {
     signal closed()
 
 
-    // Takes every key but the window's Ctrl ones, fullscreen and quit, so
-    // the player's keys don't act on the file behind.
-    Keys.onShortcutOverride: event => {
-        event.accepted = !(event.modifiers & Qt.ControlModifier) && event.key !== Qt.Key_F && event.key !== Qt.Key_Q
+    function pickCurrent() { picked(view.currentIndex) }
+
+    function selectEdge(last) {
+        view.select(last ? view.count - 1 : 0)
+    }
+
+    function move(dx, dy) {
+        view.byKeys = true
+        if (dx < 0)
+            view.moveCurrentIndexLeft()
+        else if (dx > 0)
+            view.moveCurrentIndexRight()
+        else if (dy < 0)
+            view.moveCurrentIndexUp()
+        else
+            view.moveCurrentIndexDown()
+        view.byKeys = false
     }
 
     Rectangle {
@@ -74,23 +87,15 @@ FocusScope {
         currentIndex: backend.playlistIndex
         cacheBuffer: height
         boundsBehavior: Flickable.StopAtBounds
-        keyNavigationEnabled: true
+        keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
         Component.onCompleted: positionViewAtIndex(currentIndex, GridView.Center)
         onColumnsChanged: Qt.callLater(() => positionViewAtIndex(currentIndex, GridView.Contain))
 
-        Keys.onReturnPressed: grid.picked(currentIndex)
-        Keys.onEnterPressed: grid.picked(currentIndex)
-        Keys.onEscapePressed: grid.closed()
-        Keys.onPressed: event => {
+        function select(index) {
             byKeys = true
-            if (event.key === Qt.Key_Home)
-                currentIndex = 0
-            else if (event.key === Qt.Key_End)
-                currentIndex = count - 1
-            else
-                return
-            event.accepted = true
+            currentIndex = index
+            byKeys = false
         }
 
         delegate: Item {

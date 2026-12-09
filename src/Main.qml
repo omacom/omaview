@@ -8,6 +8,7 @@ import "Format.js" as Format
 
 ApplicationWindow {
     id: win
+    required property var bindings
     width: 960
     height: 540
     minimumWidth: 320
@@ -39,58 +40,63 @@ ApplicationWindow {
     // and they stay as they were from one file to the next.
     property bool overlayShown: true
     property bool gridShown: false
+    readonly property MediaGrid mediaGrid: gridLoader.item as MediaGrid
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
     property bool sized: false
 
     // The keys mean what fits what's shown: ← → step through pictures and
     // seek in a video. The ? overlay lists what's shown first.
+    function keyLabels(...actions) {
+        return actions.map(action => bindings.keys[action].join(" / ")).filter(text => text !== "").join("  ")
+    }
+
     readonly property var pictureShortcuts: [
-        { keys: "← →", action: qsTr("Previous or next file") },
-        { keys: "Home  End", action: qsTr("First or last file") },
-        { keys: "+  −", action: qsTr("Zoom in or out") },
-        { keys: "0", action: qsTr("Fit to the window") },
-        { keys: "1", action: qsTr("Actual size") },
-        { keys: "← → ↑ ↓", action: qsTr("Move around, zoomed in") },
-        { keys: "R  Shift+R", action: qsTr("Turn right or left") },
-        { keys: "Space", action: qsTr("Pause or play an animation") },
-        { keys: "Ctrl+P", action: qsTr("Print") },
-        { keys: "E", action: qsTr("Edit in Omasnap") }
+        { keys: keyLabels("left", "right"), action: qsTr("Previous or next file") },
+        { keys: keyLabels("first", "last"), action: qsTr("First or last file") },
+        { keys: keyLabels("zoomIn", "zoomOut"), action: qsTr("Zoom in or out") },
+        { keys: keyLabels("digit0"), action: qsTr("Fit to the window") },
+        { keys: keyLabels("digit1"), action: qsTr("Actual size") },
+        { keys: keyLabels("left", "right", "up", "down"), action: qsTr("Move around, zoomed in") },
+        { keys: keyLabels("rotateOrLoop", "rotateLeft"), action: qsTr("Turn right or left") },
+        { keys: keyLabels("playPause"), action: qsTr("Pause or play an animation") },
+        { keys: keyLabels("print"), action: qsTr("Print") },
+        { keys: keyLabels("edit"), action: qsTr("Edit in Omasnap") }
     ]
     readonly property var videoShortcuts: [
-        { keys: "Space", action: qsTr("Play or pause") },
-        { keys: "← →", action: qsTr("Back or forward 5 seconds") },
-        { keys: "Shift+← →", action: qsTr("Back or forward 1 second") },
-        { keys: "0 – 9", action: qsTr("Jump to that tenth of the way") },
-        { keys: "Home", action: qsTr("Back to the start") },
-        { keys: ",  .", action: qsTr("Step one frame back or forward") },
-        { keys: "PgUp  PgDn", action: qsTr("Previous or next chapter") },
-        { keys: "[  ]", action: qsTr("Slower or faster") },
-        { keys: "Backspace", action: qsTr("Normal speed") },
-        { keys: "↑ ↓", action: qsTr("Louder or quieter") },
-        { keys: "M", action: qsTr("Mute") },
-        { keys: "R", action: qsTr("Loop, or stop looping") },
-        { keys: "C", action: qsTr("Next subtitles, or off") },
-        { keys: "A", action: qsTr("Next audio track") },
-        { keys: "Ctrl+S", action: qsTr("Save the frame") },
-        { keys: "E", action: qsTr("Trim in Omacut") }
+        { keys: keyLabels("playPause"), action: qsTr("Play or pause") },
+        { keys: keyLabels("left", "right"), action: qsTr("Back or forward 5 seconds") },
+        { keys: keyLabels("seekBackShort", "seekForwardShort"), action: qsTr("Back or forward 1 second") },
+        { keys: keyLabels("digit0", "digit1", "digit2", "digit3", "digit4", "digit5", "digit6", "digit7", "digit8", "digit9"), action: qsTr("Jump to that tenth of the way") },
+        { keys: keyLabels("first"), action: qsTr("Back to the start") },
+        { keys: keyLabels("frameBack", "frameForward"), action: qsTr("Step one frame back or forward") },
+        { keys: keyLabels("pageUp", "pageDown"), action: qsTr("Previous or next chapter") },
+        { keys: keyLabels("slower", "faster"), action: qsTr("Slower or faster") },
+        { keys: keyLabels("normalSpeed"), action: qsTr("Normal speed") },
+        { keys: keyLabels("up", "down"), action: qsTr("Louder or quieter") },
+        { keys: keyLabels("mute"), action: qsTr("Mute") },
+        { keys: keyLabels("rotateOrLoop"), action: qsTr("Loop, or stop looping") },
+        { keys: keyLabels("subtitles"), action: qsTr("Next subtitles, or off") },
+        { keys: keyLabels("audioTrack"), action: qsTr("Next audio track") },
+        { keys: keyLabels("saveFrame"), action: qsTr("Save the frame") },
+        { keys: keyLabels("edit"), action: qsTr("Trim in Omacut") }
     ]
     readonly property var commonShortcuts: [
-        { keys: "N  P", action: qsTr("Next or previous file") },
-        { keys: "Ctrl+M", action: qsTr("Every file in the folder") },
-        { keys: "Ctrl++  Ctrl+−", action: qsTr("Bigger or smaller tiles") },
-        { keys: "Tab", action: qsTr("Show or hide the controls") },
-        { keys: "F", action: qsTr("Fullscreen") },
-        { keys: "I", action: qsTr("What's in the file") },
-        { keys: "Ctrl+C", action: qsTr("Copy the picture or the frame") },
-        { keys: "Delete", action: qsTr("Move to the Trash") },
-        { keys: "Ctrl+Z", action: qsTr("Bring back from the Trash") },
-        { keys: "Ctrl+O", action: qsTr("Open files") },
-        { keys: "?", action: qsTr("Show or hide the shortcuts") },
-        { keys: "Q", action: qsTr("Quit") }
+        { keys: keyLabels("nextFile", "previousFile"), action: qsTr("Next or previous file") },
+        { keys: keyLabels("grid"), action: qsTr("Every file in the folder") },
+        { keys: keyLabels("gridZoomIn", "gridZoomOut"), action: qsTr("Bigger or smaller tiles") },
+        { keys: keyLabels("controls"), action: qsTr("Show or hide the controls") },
+        { keys: keyLabels("fullscreen"), action: qsTr("Fullscreen") },
+        { keys: keyLabels("info"), action: qsTr("What's in the file") },
+        { keys: keyLabels("copy"), action: qsTr("Copy the picture or the frame") },
+        { keys: keyLabels("trash"), action: qsTr("Move to the Trash") },
+        { keys: keyLabels("undoTrash"), action: qsTr("Bring back from the Trash") },
+        { keys: keyLabels("open"), action: qsTr("Open files") },
+        { keys: keyLabels("help"), action: qsTr("Show or hide the shortcuts") },
+        { keys: keyLabels("quit"), action: qsTr("Quit") }
     ]
     readonly property var shortcutList: {
-        const section = (title, rows) => [{ keys: "", action: title, header: true }].concat(rows)
+        const section = (title, rows) => [{ keys: "", action: title, header: true }].concat(rows.filter(row => row.keys !== ""))
         const pictures = section(qsTr("Pictures"), pictureShortcuts)
         const videos = section(qsTr("Videos and music"), videoShortcuts)
         return (backend.isPicture ? pictures.concat(videos) : videos.concat(pictures))
@@ -310,25 +316,51 @@ ApplicationWindow {
             step(dx > 0)
     }
 
-    Shortcut {
-        sequence: "Space"
-        enabled: backend.hasMedia
-        onActivated: {
-            if (!win.picture)
-                backend.togglePlay()
-            else if (backend.animated)
-                pictureView.paused = !pictureView.paused
+    function move(dx, dy) {
+        if (mediaGrid)
+            mediaGrid.move(dx, dy)
+        else if (picture)
+            arrow(dx, dy)
+        else if (dx !== 0)
+            backend.seekBy(dx * 5000)
+        else {
+            backend.changeVolume(-dy * 0.05)
+            showLevel(false)
         }
     }
-    Shortcut { sequence: "Left"; onActivated: win.picture ? win.arrow(-1, 0) : (backend.seekBy(-5000)) }
-    Shortcut { sequence: "Right"; onActivated: win.picture ? win.arrow(1, 0) : (backend.seekBy(5000)) }
-    Shortcut { sequence: "Shift+Left"; enabled: win.playable; onActivated: { backend.seekBy(-1000) } }
-    Shortcut { sequence: "Shift+Right"; enabled: win.playable; onActivated: { backend.seekBy(1000) } }
-    Shortcut {
-        sequence: "Home"
-        onActivated: win.picture ? backend.go(0) : backend.startOver()
+
+    function playPause() {
+        if (!picture)
+            backend.togglePlay()
+        else if (backend.animated)
+            pictureView.paused = !pictureView.paused
     }
-    Shortcut { sequence: "End"; enabled: win.picture; onActivated: backend.go(backend.playlistCount - 1) }
+
+    Shortcut {
+        sequences: win.bindings.keys.playPause
+        enabled: !win.gridShown && backend.hasMedia
+        onActivated: win.playPause()
+    }
+    Shortcut { sequences: win.bindings.keys.left; onActivated: win.move(-1, 0) }
+    Shortcut { sequences: win.bindings.keys.right; onActivated: win.move(1, 0) }
+    Shortcut { sequences: win.bindings.keys.seekBackShort; enabled: !win.gridShown && win.playable; onActivated: { backend.seekBy(-1000) } }
+    Shortcut { sequences: win.bindings.keys.seekForwardShort; enabled: !win.gridShown && win.playable; onActivated: { backend.seekBy(1000) } }
+    Shortcut {
+        sequences: win.bindings.keys.first
+        onActivated: {
+            if (win.mediaGrid)
+                win.mediaGrid.selectEdge(false)
+            else if (win.picture)
+                backend.go(0)
+            else
+                backend.startOver()
+        }
+    }
+    Shortcut {
+        sequences: win.bindings.keys.last
+        enabled: win.mediaGrid !== null || win.picture
+        onActivated: win.mediaGrid ? win.mediaGrid.selectEdge(true) : backend.go(backend.playlistCount - 1)
+    }
     function jumpTenth(n) {
         if (picture) {
             if (n === 0)
@@ -339,25 +371,26 @@ ApplicationWindow {
         }
         backend.seekFraction(n / 10)
     }
-    Shortcut { sequence: "0"; onActivated: win.jumpTenth(0) }
-    Shortcut { sequence: "1"; onActivated: win.jumpTenth(1) }
-    Shortcut { sequence: "2"; onActivated: win.jumpTenth(2) }
-    Shortcut { sequence: "3"; onActivated: win.jumpTenth(3) }
-    Shortcut { sequence: "4"; onActivated: win.jumpTenth(4) }
-    Shortcut { sequence: "5"; onActivated: win.jumpTenth(5) }
-    Shortcut { sequence: "6"; onActivated: win.jumpTenth(6) }
-    Shortcut { sequence: "7"; onActivated: win.jumpTenth(7) }
-    Shortcut { sequence: "8"; onActivated: win.jumpTenth(8) }
-    Shortcut { sequence: "9"; onActivated: win.jumpTenth(9) }
-    Shortcut { sequences: ["+", "="]; enabled: win.picture; onActivated: pictureView.zoomBy(1.25) }
-    Shortcut { sequences: ["-", "_"]; enabled: win.picture; onActivated: pictureView.zoomBy(0.8) }
+    Shortcut { sequences: win.bindings.keys.digit0; enabled: !win.gridShown; onActivated: win.jumpTenth(0) }
+    Shortcut { sequences: win.bindings.keys.digit1; enabled: !win.gridShown; onActivated: win.jumpTenth(1) }
+    Shortcut { sequences: win.bindings.keys.digit2; enabled: !win.gridShown; onActivated: win.jumpTenth(2) }
+    Shortcut { sequences: win.bindings.keys.digit3; enabled: !win.gridShown; onActivated: win.jumpTenth(3) }
+    Shortcut { sequences: win.bindings.keys.digit4; enabled: !win.gridShown; onActivated: win.jumpTenth(4) }
+    Shortcut { sequences: win.bindings.keys.digit5; enabled: !win.gridShown; onActivated: win.jumpTenth(5) }
+    Shortcut { sequences: win.bindings.keys.digit6; enabled: !win.gridShown; onActivated: win.jumpTenth(6) }
+    Shortcut { sequences: win.bindings.keys.digit7; enabled: !win.gridShown; onActivated: win.jumpTenth(7) }
+    Shortcut { sequences: win.bindings.keys.digit8; enabled: !win.gridShown; onActivated: win.jumpTenth(8) }
+    Shortcut { sequences: win.bindings.keys.digit9; enabled: !win.gridShown; onActivated: win.jumpTenth(9) }
+    Shortcut { sequences: win.bindings.keys.zoomIn; enabled: !win.gridShown && win.picture; onActivated: pictureView.zoomBy(1.25) }
+    Shortcut { sequences: win.bindings.keys.zoomOut; enabled: !win.gridShown && win.picture; onActivated: pictureView.zoomBy(0.8) }
     // R turns a picture, and loops a video or a song.
-    Shortcut { sequence: "R"; enabled: backend.hasMedia; onActivated: win.picture ? backend.rotate(90) : backend.toggleLoop() }
-    Shortcut { sequence: "Shift+R"; enabled: win.picture; onActivated: backend.rotate(-90) }
-    Shortcut { sequence: ","; enabled: win.playable; onActivated: { backend.stepFrame(-1) } }
-    Shortcut { sequence: "."; enabled: win.playable; onActivated: { backend.stepFrame(1) } }
+    Shortcut { sequences: win.bindings.keys.rotateOrLoop; enabled: !win.gridShown && backend.hasMedia; onActivated: win.picture ? backend.rotate(90) : backend.toggleLoop() }
+    Shortcut { sequences: win.bindings.keys.rotateLeft; enabled: !win.gridShown && win.picture; onActivated: backend.rotate(-90) }
+    Shortcut { sequences: win.bindings.keys.frameBack; enabled: !win.gridShown && win.playable; onActivated: { backend.stepFrame(-1) } }
+    Shortcut { sequences: win.bindings.keys.frameForward; enabled: !win.gridShown && win.playable; onActivated: { backend.stepFrame(1) } }
     Shortcut {
-        sequence: "PgUp"
+        sequences: win.bindings.keys.pageUp
+        enabled: !win.gridShown
         onActivated: {
             if (win.picture)
                 return win.step(false)
@@ -365,59 +398,67 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "PgDown"
+        sequences: win.bindings.keys.pageDown
+        enabled: !win.gridShown
         onActivated: {
             if (win.picture)
                 return win.step(true)
             backend.jumpChapter(1)
         }
     }
-    Shortcut { sequence: "["; enabled: win.playable; onActivated: { backend.changeRate(-0.25); win.showLevel(true) } }
-    Shortcut { sequence: "]"; enabled: win.playable; onActivated: { backend.changeRate(0.25); win.showLevel(true) } }
-    Shortcut { sequence: "Backspace"; enabled: win.playable; onActivated: { backend.resetRate(); win.showLevel(true) } }
-    Shortcut { sequence: "Up"; onActivated: win.picture ? win.arrow(0, -1) : (backend.changeVolume(0.05), win.showLevel(false)) }
-    Shortcut { sequence: "Down"; onActivated: win.picture ? win.arrow(0, 1) : (backend.changeVolume(-0.05), win.showLevel(false)) }
-    Shortcut { sequence: "M"; enabled: win.playable; onActivated: { backend.toggleMute(); win.showLevel(false) } }
+    Shortcut { sequences: win.bindings.keys.slower; enabled: !win.gridShown && win.playable; onActivated: { backend.changeRate(-0.25); win.showLevel(true) } }
+    Shortcut { sequences: win.bindings.keys.faster; enabled: !win.gridShown && win.playable; onActivated: { backend.changeRate(0.25); win.showLevel(true) } }
+    Shortcut { sequences: win.bindings.keys.normalSpeed; enabled: !win.gridShown && win.playable; onActivated: { backend.resetRate(); win.showLevel(true) } }
+    Shortcut { sequences: win.bindings.keys.up; onActivated: win.move(0, -1) }
+    Shortcut { sequences: win.bindings.keys.down; onActivated: win.move(0, 1) }
+    Shortcut { sequences: win.bindings.keys.mute; enabled: !win.gridShown && win.playable; onActivated: { backend.toggleMute(); win.showLevel(false) } }
     Shortcut {
-        sequence: "C"
-        enabled: win.playable
+        sequences: win.bindings.keys.subtitles
+        enabled: !win.gridShown && win.playable
         onActivated: backend.cycleSubtitles()
     }
     Shortcut {
-        sequence: "A"
-        enabled: win.playable
+        sequences: win.bindings.keys.audioTrack
+        enabled: !win.gridShown && win.playable
         onActivated: backend.cycleAudio()
     }
-    Shortcut { sequence: "Tab"; onActivated: win.overlayShown = !win.overlayShown }
-    Shortcut { sequence: "F"; onActivated: win.toggleFullscreen() }
+    Shortcut { sequences: win.bindings.keys.controls; enabled: !win.gridShown; onActivated: win.overlayShown = !win.overlayShown }
+    Shortcut { sequences: win.bindings.keys.fullscreen; onActivated: win.toggleFullscreen() }
     Shortcut {
-        sequence: "Esc"
+        sequences: win.bindings.keys.back
+        enabled: !infoCard.visible && !help.visible
         onActivated: {
-            if (win.overlayShown)
+            if (win.mediaGrid)
+                win.mediaGrid.closed()
+            else if (win.overlayShown)
                 win.overlayShown = false
             else if (win.fullscreen)
                 win.showNormal()
         }
     }
-    Shortcut { sequence: "N"; onActivated: win.step(true) }
-    Shortcut { sequence: "P"; onActivated: win.step(false) }
-    Shortcut { sequences: ["Return", "Enter"]; enabled: backend.ended && backend.nextName !== ""; onActivated: backend.next() }
-    Shortcut { sequence: "I"; enabled: backend.hasMedia; onActivated: infoCard.opened ? infoCard.close() : infoCard.open() }
-    Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: backend.copy() }
-    Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: backend.saveFrame() }
-    Shortcut { sequence: "Ctrl+P"; enabled: win.picture; onActivated: backend.print() }
-    Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: backend.edit() }
+    Shortcut { sequences: win.bindings.keys.nextFile; enabled: !win.gridShown; onActivated: win.step(true) }
+    Shortcut { sequences: win.bindings.keys.previousFile; enabled: !win.gridShown; onActivated: win.step(false) }
+    Shortcut {
+        sequences: win.bindings.keys.activate
+        enabled: win.mediaGrid !== null || (backend.ended && backend.nextName !== "")
+        onActivated: win.mediaGrid ? win.mediaGrid.pickCurrent() : backend.next()
+    }
+    Shortcut { sequences: win.bindings.keys.info; enabled: !win.gridShown && !infoCard.visible && backend.hasMedia; onActivated: infoCard.open() }
+    Shortcut { sequences: win.bindings.keys.copy; enabled: backend.hasMedia; onActivated: backend.copy() }
+    Shortcut { sequences: win.bindings.keys.saveFrame; enabled: win.playable; onActivated: backend.saveFrame() }
+    Shortcut { sequences: win.bindings.keys.print; enabled: win.picture; onActivated: backend.print() }
+    Shortcut { sequences: win.bindings.keys.edit; enabled: !win.gridShown && backend.canEdit; onActivated: backend.edit() }
     // Recoverable from the Trash, and with Ctrl+Z, so it doesn't ask first,
     // as Omarchy's imv binding didn't.
     Shortcut {
-        sequence: "Del"
-        enabled: backend.hasMedia
+        sequences: win.bindings.keys.trash
+        enabled: !win.gridShown && backend.hasMedia
         onActivated: backend.trash()
     }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: backend.undoTrash() }
-    Shortcut { sequence: "Ctrl+O"; onActivated: backend.openDialog() }
+    Shortcut { sequences: win.bindings.keys.undoTrash; onActivated: backend.undoTrash() }
+    Shortcut { sequences: win.bindings.keys.open; onActivated: backend.openDialog() }
     Shortcut {
-        sequence: "Ctrl+M"
+        sequences: win.bindings.keys.grid
         enabled: backend.playlistCount > 0
         onActivated: win.toggleGrid()
     }
@@ -430,10 +471,10 @@ ApplicationWindow {
     function zoomGrid(factor) {
         gridTileSize = Math.max(120, Math.min(720, Math.round(gridTileSize * factor)))
     }
-    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; enabled: win.gridShown; onActivated: win.zoomGrid(1.25) }
-    Shortcut { sequences: ["Ctrl+-", "Ctrl+_"]; enabled: win.gridShown; onActivated: win.zoomGrid(0.8) }
-    Shortcut { sequences: ["?", "F1"]; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequences: ["Q", "Ctrl+Q"]; onActivated: win.close() }
+    Shortcut { sequences: win.bindings.keys.gridZoomIn; enabled: win.gridShown; onActivated: win.zoomGrid(1.25) }
+    Shortcut { sequences: win.bindings.keys.gridZoomOut; enabled: win.gridShown; onActivated: win.zoomGrid(0.8) }
+    Shortcut { sequences: win.bindings.keys.help; enabled: !help.visible; onActivated: help.open() }
+    Shortcut { sequences: win.bindings.keys.quit; enabled: !infoCard.visible && !help.visible; onActivated: win.close() }
 
     // Right-to-left languages mirror the window; the Translator sets the
     // application's layout direction.
@@ -628,33 +669,91 @@ ApplicationWindow {
             }
         }
 
-        // Clicking plays and pauses; a double click is fullscreen, and its
-        // second click undoes the first one's pause.
-        // A picture only goes fullscreen.
-        TapHandler {
-            id: tap
-            enabled: backend.hasMedia
-            onTapped: {
-                if (!backend.isPicture)
+        function clickAction(action) {
+            switch (action) {
+            case "playPause":
+                if (win.playable)
                     backend.togglePlay()
-                if (tap.tapCount === 2)
-                    win.toggleFullscreen()
+                break
+            case "fullscreen": win.toggleFullscreen(); break
+            case "previousFile": win.step(false); break
+            case "nextFile": win.step(true); break
+            }
+        }
+
+        TapHandler {
+            id: leftTap
+            readonly property string click: win.bindings.mouse.leftClick
+            readonly property string doubleClick: win.bindings.mouse.leftDoubleClick
+            readonly property bool immediate: doubleClick === "none"
+                                              || (click === "playPause" && doubleClick === "fullscreen")
+            enabled: backend.hasMedia && !win.gridShown && (click !== "none" || doubleClick !== "none")
+            // Keep the default play/pause click immediate. On a double click
+            // the second toggle cancels the first. Custom actions that can't
+            // cancel each other wait to distinguish a single from a double.
+            exclusiveSignals: immediate ? TapHandler.NotExclusive : TapHandler.SingleTap | TapHandler.DoubleTap
+            onTapped: {
+                if (immediate) {
+                    root.clickAction(click)
+                    if (tapCount === 2)
+                        root.clickAction(doubleClick)
+                }
+            }
+            onSingleTapped: if (!immediate) root.clickAction(click)
+            onDoubleTapped: if (!immediate) root.clickAction(doubleClick)
+        }
+        TapHandler {
+            enabled: backend.hasMedia && !win.gridShown && acceptedButtons !== Qt.NoButton
+            acceptedButtons: (win.bindings.mouse.middleClick === "none" ? Qt.NoButton : Qt.MiddleButton)
+                             | (win.bindings.mouse.rightClick === "none" ? Qt.NoButton : Qt.RightButton)
+                             | (win.bindings.mouse.backClick === "none" ? Qt.NoButton : Qt.BackButton)
+                             | (win.bindings.mouse.forwardClick === "none" ? Qt.NoButton : Qt.ForwardButton)
+            onTapped: (point, button) => {
+                switch (button) {
+                case Qt.MiddleButton: root.clickAction(win.bindings.mouse.middleClick); break
+                case Qt.RightButton: root.clickAction(win.bindings.mouse.rightClick); break
+                case Qt.BackButton: root.clickAction(win.bindings.mouse.backClick); break
+                case Qt.ForwardButton: root.clickAction(win.bindings.mouse.forwardClick); break
+                }
             }
         }
         TapHandler {
-            enabled: !backend.hasMedia
+            enabled: !backend.hasMedia && !win.gridShown
             onTapped: backend.openDialog()
         }
-        // The wheel is the volume; over a picture it zooms instead.
         WheelHandler {
-            enabled: win.playable
+            readonly property string action: win.picture ? win.bindings.mouse.pictureWheel : win.bindings.mouse.playbackWheel
+            property int remainder: 0
+            onActionChanged: remainder = 0
+            onEnabledChanged: remainder = 0
+            enabled: backend.hasMedia && !win.gridShown && action !== "none"
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: event => {
-                const steps = event.angleDelta.y / 120
-                if (steps === 0)
+                const delta = event.angleDelta.y
+                if (delta === 0)
                     return
-                backend.changeVolume(0.05 * steps)
-                win.showLevel(false)
+                const steps = delta / 120
+                switch (action) {
+                case "zoom":
+                    if (win.picture)
+                        pictureView.zoomBy(Math.pow(1.25, steps), point.position.x, point.position.y)
+                    break
+                case "volume":
+                    if (win.playable) {
+                        backend.changeVolume(0.05 * steps)
+                        win.showLevel(false)
+                    }
+                    break
+                case "files":
+                    // High-resolution wheels can send a fraction of a notch.
+                    remainder += delta
+                    const files = Math.trunc(remainder / 120)
+                    if (files !== 0) {
+                        remainder -= files * 120
+                        backend.go(Math.max(0, Math.min(backend.playlistCount - 1, backend.playlistIndex - files)))
+                    }
+                    break
+                }
             }
         }
         // The pointer hides after a second of stillness.
@@ -829,6 +928,7 @@ ApplicationWindow {
             sourceComponent: ControlsOverlay {
                 fullscreen: win.fullscreen
                 picture: pictureView
+                keys: win.bindings.keys
                 onToggleFullscreen: win.toggleFullscreen()
                 onShowKeys: help.open()
                 onShowGrid: win.toggleGrid()
@@ -874,13 +974,14 @@ ApplicationWindow {
         height: Math.min(win.height - 40, infoColumn.implicitHeight + 40)
         modal: true
         focus: true
+        closePolicy: Popup.CloseOnPressOutside
         // Darkened behind, as a player's picture should be, not washed out.
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
         padding: 20
-        // A modal popup holds the window's keys, so its own keys close it and
-        // quit while it is open.
-        Shortcut { sequence: "I"; enabled: infoCard.opened; onActivated: infoCard.close() }
-        Shortcut { sequences: ["Q", "Ctrl+Q"]; enabled: infoCard.opened; onActivated: win.close() }
+        // Modal popups handle Back locally, including when Escape is remapped.
+        Shortcut { sequences: win.bindings.keys.info; enabled: infoCard.opened; onActivated: infoCard.close() }
+        Shortcut { sequences: win.bindings.keys.back; enabled: infoCard.opened; onActivated: infoCard.close() }
+        Shortcut { sequences: win.bindings.keys.quit; enabled: infoCard.opened; onActivated: win.close() }
         background: Rectangle {
             color: Qt.rgba(theme.background.r, theme.background.g, theme.background.b, 0.95)
             border.color: theme.colors.selection
@@ -951,15 +1052,17 @@ ApplicationWindow {
         id: help
         objectName: "help"
         anchors.centerIn: Overlay.overlay
-        width: Math.min(win.width - 40, helpGrid.implicitWidth + 48)
+        width: Math.min(win.width - 40, 620)
         height: Math.min(win.height - 40, helpGrid.implicitHeight + 48)
         modal: true
         focus: true
+        closePolicy: Popup.CloseOnPressOutside
         // Darkened behind, as a player's picture should be, not washed out.
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
         padding: 24
-        Shortcut { sequences: ["?", "F1"]; enabled: help.opened; onActivated: help.close() }
-        Shortcut { sequences: ["Q", "Ctrl+Q"]; enabled: help.opened; onActivated: win.close() }
+        Shortcut { sequences: win.bindings.keys.help; enabled: help.opened; onActivated: help.close() }
+        Shortcut { sequences: win.bindings.keys.back; enabled: help.opened; onActivated: help.close() }
+        Shortcut { sequences: win.bindings.keys.quit; enabled: help.opened; onActivated: win.close() }
         background: Rectangle {
             color: Qt.rgba(theme.background.r, theme.background.g, theme.background.b, 0.95)
             border.color: theme.colors.selection
@@ -972,8 +1075,9 @@ ApplicationWindow {
             clip: true
             GridLayout {
                 id: helpGrid
+                width: parent.width
                 columns: 2
-                columnSpacing: 24
+                columnSpacing: 16
                 rowSpacing: 6
                 // A popup is not an Item and doesn't inherit the window's
                 // mirroring, so its content opts in.
@@ -987,6 +1091,8 @@ ApplicationWindow {
                         Layout.row: index
                         Layout.column: 0
                         Layout.columnSpan: modelData.header ? 2 : 1
+                        Layout.maximumWidth: modelData.header ? helpGrid.width : helpGrid.width * 0.4
+                        wrapMode: Text.Wrap
                         Layout.topMargin: modelData.header && index > 0 ? 12 : 0
                         text: modelData.header ? modelData.action : modelData.keys
                         color: modelData.header ? theme.colors.muted : theme.accent
@@ -1003,6 +1109,8 @@ ApplicationWindow {
                         visible: !modelData.header
                         Layout.row: index
                         Layout.column: 1
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
                         text: modelData.action
                     }
                 }
