@@ -21,8 +21,11 @@ class Backend;
 // command (omalift.h). A press held still reads the picture
 // (`omalift --save-reading`, into a file of this window's), so the long
 // press that lifts, or L, mostly finds it read; once read, a lift from the
-// reading (`--reading --at`) takes a moment. One picture's reading is kept,
-// and dropped, file and all, as soon as another picture shows. Points come
+// reading (`--reading --at`) takes a moment. Once something has been lifted
+// in the window, a picture left on screen a moment is read ahead, at idle
+// priority, so the first press on it lifts as quickly as a second. One
+// picture's reading is kept, and dropped, file and all, as soon as another
+// picture shows. Points come
 // and go as fractions of the upright picture, so the window's zoom, pan and
 // turn are the window's business. What's lifted goes on the clipboard once,
 // as it lands. plans/omaview.md has the design.
@@ -52,6 +55,14 @@ public:
     struct Options {
         QString cacheDirectory;  // for readings and Omasnap's files; empty is ~/.cache/omaview/lift
         QString omalift = QStringLiteral("omalift");  // the command; the tests' stand-in
+        // How long a picture is left on screen before it's read ahead;
+        // negative never. Long enough that flipping through a folder reads
+        // nothing.
+        int lookAheadMs = 2000;
+        // Nothing is read ahead until something has been lifted in this
+        // window (started()): someone who never lifts never pays for it.
+        // True reads ahead from the first picture, for its tests.
+        bool readAheadFromStart = false;
         // How long omalift may take to read a picture (two seconds or so on
         // a laptop), and to lift from a reading (half a second): past that
         // it has hung.
@@ -65,6 +76,8 @@ public:
 
     bool available() const { return m_available; }
     bool liftable() const;
+    // Something has been lifted in this window: pictures are read ahead.
+    bool started() const { return m_started; }
     // Still asking omalift whether it can lift, for tests.
     bool checking() const { return m_checking; }
     State state() const { return m_state; }
@@ -119,7 +132,9 @@ private:
     void setState(State state);
     void checkAvailable();
     void setAvailable(bool available);
-    void read();
+    void read(bool ahead = false);
+    void lookAhead();
+    void takeOverReading();
     void liftFrom(QPointF at);
     void onResult(const Result &result);
     void land(const Result &result);
@@ -140,6 +155,8 @@ private:
     State m_state = State::Idle;
     bool m_available = false;
     bool m_checking = false;
+    bool m_started = false;
+    QTimer m_ahead;
     QUrl m_source;  // the picture the reading is of (its revision too)
     // Bumped when the picture changes or a reading stops: anything still
     // coming back for an older one is past.
@@ -148,6 +165,10 @@ private:
     // The lift asked for last; one superseded is stopped and comes to nothing.
     std::shared_ptr<std::atomic<quint64>> m_request = std::make_shared<std::atomic<quint64>>(0);
     bool m_readingNow = false;  // omalift is reading the picture
+    bool m_readingAhead = false;  // ahead of any press, at idle priority
+    // A press stopped a reading ahead to read at its own priority: should
+    // it come to nothing, the picture is read ahead again.
+    bool m_tookOver = false;
     // The readings' folder, made when the first is read and gone with the
     // window; the reading of the picture shown, once read.
     std::unique_ptr<QTemporaryDir> m_readings;

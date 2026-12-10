@@ -134,6 +134,13 @@ Lift::Lift(Backend *backend, const Options &options, QObject *parent)
     : QObject(parent), m_backend(backend), m_options(options), m_shown(std::make_shared<Shown>()) {
     m_pool.setMaxThreadCount(1);
     m_sharing.setMaxThreadCount(1);
+    m_started = options.readAheadFromStart;
+    m_ahead.setSingleShot(true);
+    // A coarse timer may fire up to 5% early; the delay is a promise not to
+    // read a picture sooner.
+    m_ahead.setTimerType(Qt::PreciseTimer);
+    m_ahead.setInterval(std::max(0, options.lookAheadMs));
+    connect(&m_ahead, &QTimer::timeout, this, &Lift::lookAhead);
     checkAvailable();
     // Installed while the window was elsewhere: asked again when it's
     // brought back (omalift --check, off the GUI thread). Once it can lift,
@@ -204,6 +211,8 @@ void Lift::setAvailable(bool available) {
         if (!m_reading.isEmpty())
             QFile::remove(std::exchange(m_reading, QString()));
         drop();
+    } else if (m_started && liftable() && m_options.lookAheadMs >= 0 && m_reading.isEmpty()) {
+        m_ahead.start();
     }
     emit availableChanged();
     emit liftableChanged();
@@ -232,9 +241,31 @@ void Lift::pictureChanged() {
         return;
     m_source = source;
     stopReading();
+    m_tookOver = false;
     if (!m_reading.isEmpty())
         QFile::remove(std::exchange(m_reading, QString()));
     drop();
+    // Read once it has been on screen a moment; stepping on before then
+    // starts nothing.
+    m_ahead.stop();
+    if (m_started && liftable() && m_options.lookAheadMs >= 0)
+        m_ahead.start();
+}
+
+void Lift::lookAhead() {
+    if (m_started && liftable() && m_reading.isEmpty() && !m_readingNow)
+        read(true);
+}
+
+// A press while the picture is read ahead: that omalift is idle for good
+// and would crawl under any load, so it's stopped, and the press reads the
+// picture again at normal priority, from the start.
+void Lift::takeOverReading() {
+    m_ahead.stop();
+    if (!m_readingAhead)
+        return;
+    stopReading();
+    m_tookOver = true;
 }
 
 // Whatever omalift is doing is killed; a reading it was writing is never
@@ -244,6 +275,7 @@ void Lift::stopReading() {
     m_cancel = std::make_shared<std::atomic_bool>(false);
     ++m_generation;
     m_readingNow = false;
+    m_readingAhead = false;
 }
 
 void Lift::prepare(QPointF at) {
@@ -254,6 +286,7 @@ void Lift::prepare(QPointF at) {
     m_asked = false;
     m_framed = false;
     m_early.reset();
+    takeOverReading();
     if (!m_reading.isEmpty())
         liftFrom(at);
     else if (!m_readingNow)
@@ -268,8 +301,15 @@ void Lift::unprepare() {
     m_wantedAt = QPointF(-1, -1);
     m_early.reset();
     ++*m_request;
-    if (m_readingNow)
+    if (m_readingNow) {
         stopReading();
+        // Still on screen: read ahead as it would have been, at once if it
+        // was being read ahead when the press came.
+        if (std::exchange(m_tookOver, false))
+            read(true);
+        else if (m_started && m_options.lookAheadMs >= 0)
+            m_ahead.start();
+    }
 }
 
 void Lift::liftAt(QPointF at) {
@@ -282,6 +322,7 @@ void Lift::liftAt(QPointF at) {
     const bool same = m_wantedAt.x() >= 0 && QLineF(m_wantedAt, at).length() < 0.002;
     std::unique_ptr<Result> early = same ? std::move(m_early) : nullptr;
     clear();
+    takeOverReading();
     m_pressAt = at;
     m_wantedAt = at;
     m_asked = true;
@@ -305,6 +346,7 @@ void Lift::liftFramed() {
         return;
     qCDebug(liftLog, "lift asked, of what the picture is framed round");
     clear();
+    takeOverReading();
     m_early.reset();
     // The light gathers in the middle until the subject is known, then
     // starts from its middle.
@@ -354,8 +396,9 @@ void Lift::drop() {
     setState(State::Idle);
 }
 
-void Lift::read() {
+void Lift::read(bool ahead) {
     m_readingNow = true;
+    m_readingAhead = ahead;
     // Made on the first read, and again on the next if it couldn't be: the
     // cache may be writable by then.
     const bool first = !m_readings || !m_readings->isValid();
@@ -372,7 +415,7 @@ void Lift::read() {
     const QString program = m_options.omalift, cache = cacheDirectory();
     const int timeout = m_options.readTimeoutMs;
     QPointer<Lift> self(this);
-    qCDebug(liftLog, "reading");
+    qCDebug(liftLog, ahead ? "reading ahead" : "reading");
     (void)QtConcurrent::run(&m_pool, [=] {
         if (first)
             sweep(cache);
@@ -385,7 +428,7 @@ void Lift::read() {
             result.noFolder = true;
         } else {
             const omalift::Run run = omalift::run(program, {path, QStringLiteral("--save-reading"), reading},
-                                                  [&] { return cancelled->load(); }, timeout);
+                                                  [&] { return cancelled->load(); }, timeout, ahead);
             result.failure = omalift::failure(run);
             if (!result.failure && !QFileInfo(reading).isFile())
                 result.failure = {omalift::Why::Unreadable, QStringLiteral("it said it read the picture, but wrote nothing")};
@@ -460,6 +503,8 @@ void Lift::onResult(const Result &result) {
     }
     if (result.kind == Result::Read) {
         m_readingNow = false;
+        m_readingAhead = false;
+        m_tookOver = false;
         if (result.failure) {
             // Said only for a lift that was asked for; a press that let go
             // before then wanted nothing.
@@ -540,6 +585,8 @@ void Lift::land(const Result &result) {
         m_shown->image = m_cutout;
     }
     qCDebug(liftLog, "lifted");
+    // From now on, pictures are read ahead.
+    m_started = true;
     emit cutoutChanged();
     setState(State::Lifted);
     // Copied without a word, once: the lift is the sign it worked.

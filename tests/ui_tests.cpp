@@ -78,16 +78,18 @@ public:
     QString lastLift() const { return lines("lift ").value(lifts() - 1); }
     // The scheduling policy the last reading ran at (5 is SCHED_IDLE).
     int policy() const { return lines("read ").value(reads() - 1).section(' ', 1, 1).toInt(); }
-    // Readings that are over: done, or their process gone.
-    bool settled() const {
+    // Readings under way: begun, not done, and their process still there.
+    int running() const {
         const QStringList done = lines("read-done ");
+        int count = 0;
         for (const QString &read : lines("read ")) {
             const QString pid = read.section(' ', 0, 0);
             if (!done.contains(pid) && QFile::exists("/proc/" + pid))
-                return false;
+                ++count;
         }
-        return true;
+        return count;
     }
+    bool settled() const { return running() == 0; }
 
 private:
     // The log's lines that begin with `prefix`, without it.
@@ -1065,6 +1067,76 @@ private slots:
         omalift.unset("hold");
         const QStringList left = QDir(cache).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
         QCOMPARE(left, QStringList{"notes"});
+    }
+
+    // Nothing is read ahead until something has been lifted in the window,
+    // not after a lift that found nothing; from then on, a picture left on
+    // screen a moment is read ahead at idle priority, and the first press
+    // on it lifts from that.
+    void picturesAreReadAheadOnceSomethingIsLifted() {
+        Lift::Options lifting;
+        lifting.lookAheadMs = 300;
+        auto w = openPicture("ahead", lifting);
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        const auto show = [&](const QString &name) {
+            const QString path = m_dir.filePath(name);
+            QImage picture(640, 480, QImage::Format_RGB32);
+            picture.fill(QColor(40, 120, 90));
+            picture.save(path);
+            w->backend->open({path});
+            return QTest::qWaitFor([&] { return w->backend->fileName() == name && view->property("ready").toBool(); });
+        };
+        w->omalift->set("mode", "background");
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY(!w->lift->started());
+        w->omalift->unset("mode");
+        QVERIFY(show("ahead-2.png"));
+        QTest::qWait(600);
+        QCOMPARE(w->omalift->reads(), 1);
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        QVERIFY(w->lift->started());
+        QCOMPARE(w->omalift->reads(), 2);
+        QVERIFY(show("ahead-3.png"));
+        QTRY_VERIFY(!w->lift->readingFile().isEmpty());
+        QCOMPARE(w->omalift->reads(), 3);
+        QCOMPARE(w->omalift->policy(), 5);
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        QCOMPARE(w->omalift->reads(), 3);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // A press while the picture is read ahead stops that omalift and reads
+    // it again at the press's own priority; a press that comes to nothing
+    // has it read ahead again. The window quits at once all the same.
+    void aPressTakesOverTheReadingAhead() {
+        QVERIFY(QDir().mkpath(m_dir.filePath("takeover/omalift")) && write(m_dir.filePath("takeover/omalift/hold"), "1"));
+        Lift::Options lifting;
+        lifting.lookAheadMs = 0;
+        lifting.readAheadFromStart = true;
+        auto w = openPicture("takeover", lifting);
+        QTRY_COMPARE(w->omalift->reads(), 1);
+        QCOMPARE(w->omalift->policy(), 5);
+        const QPoint middle = on(w.get(), QPointF(0.5, 0.5));
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_COMPARE(w->omalift->reads(), 2);
+        QCOMPARE(w->omalift->policy(), 0);
+        QTRY_COMPARE(w->omalift->running(), 1);
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_COMPARE(w->omalift->reads(), 3);
+        QCOMPARE(w->omalift->policy(), 5);
+        QTRY_COMPARE(w->omalift->running(), 1);
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        StandIn omalift(m_dir.filePath("takeover/omalift"));
+        QElapsedTimer clock;
+        clock.start();
+        close(w);
+        QVERIFY2(clock.elapsed() < 1000, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY(omalift.settled());
+        omalift.unset("hold");
     }
 
     // With no pointer on the picture (the margin beside it), L lifts what
