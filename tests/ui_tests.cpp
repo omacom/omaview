@@ -56,9 +56,13 @@ class FakePicker : public FilePicker {
 public:
     using FilePicker::FilePicker;
     void openMedia() override { ++opens; }
-    void saveImage(const QUrl &url) override { suggested = url; }
+    void saveImage(const QUrl &url, const QString &dialogTitle) override {
+        suggested = url;
+        title = dialogTitle;
+    }
     int opens = 0;
     QUrl suggested;
+    QString title;
 };
 
 // Stands in for omalift (tests/omalift_standin.cpp): files in its folder
@@ -120,6 +124,9 @@ class UiTests : public QObject {
         std::unique_ptr<FakePicker> picker;
         std::unique_ptr<Backend> backend;
         std::unique_ptr<StandIn> omalift;
+        std::unique_ptr<FakePicker> liftPicker;
+        // What was started detached, as Omasnap is.
+        QList<QStringList> launched;
         std::unique_ptr<Lift> lift;
         std::unique_ptr<IdleInhibitor> idle;
         std::unique_ptr<QQmlApplicationEngine> engine;
@@ -140,11 +147,19 @@ class UiTests : public QObject {
         options.audio = false;
         options.picker = w->picker.get();
         options.previewDelayMs = 0;
+        options.findTool = [](const QString &name) { return "/opt/fake/" + name; };
+        Window *window = w.get();
+        options.startTool = [window](const QString &program, const QStringList &arguments) {
+            window->launched << (QStringList{program} + arguments);
+            return true;
+        };
         w->backend = std::make_unique<Backend>(options);
         w->omalift = std::make_unique<StandIn>(state + "/omalift");
         if (lifting.omalift == Lift::Options().omalift)
             lifting.omalift = OMALIFT_STANDIN;
         lifting.cacheDirectory = state + "/lift";
+        w->liftPicker = std::make_unique<FakePicker>();
+        lifting.picker = w->liftPicker.get();
         w->lift = std::make_unique<Lift>(w->backend.get(), lifting);
         (void)QTest::qWaitFor([&] { return !w->lift->checking(); }, 5000);
         w->idle = std::make_unique<IdleInhibitor>();
@@ -1168,11 +1183,114 @@ private slots:
         close(w);
     }
 
+    // At rest, a pill beside the press saves what's lifted through a dialog
+    // of its own, titled for it, or opens it in Omasnap and puts it back.
+    void thePillSavesAndEdits() {
+        auto w = openPicture("pill");
+        longPress(w.get(), QPointF(0.3, 0.4));
+        auto *pill = findItem(w->window->contentItem(), "liftPill");
+        QTRY_VERIFY(pill && pill->opacity() == 1.0);
+        // Turned, what's lifted moves, and the pill goes with it.
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        const auto byTheMiddle = [&] {
+            const QRectF b = view->property("liftedBounds").toRectF();
+            const QPointF at = pill->mapToItem(view, QPointF(0, 0));
+            return qAbs(at.x() - (b.center().x() + 14)) < 1 && qAbs(at.y() - (b.center().y() + 22)) < 1;
+        };
+        const QPointF before = pill->position();
+        QTest::keyClick(w->window, Qt::Key_R);
+        QTRY_VERIFY(pill->position() != before);
+        QTRY_VERIFY(byTheMiddle());
+        QTest::keyClick(w->window, Qt::Key_R, Qt::ShiftModifier);
+        QTRY_VERIFY(byTheMiddle());
+        auto *save = findItem(pill, "liftSave");
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
+        QVERIFY(w->lift->saving());
+        QCOMPARE(w->liftPicker->title, QString("Save Subject"));
+        QCOMPARE(w->liftPicker->suggested.fileName(), QString("pill-cutout.png"));
+        QVERIFY(w->picker->suggested.isEmpty());
+        // The window's own dialog answering writes no cutout.
+        const QString saved = m_dir.filePath("pill-saved.png");
+        emit w->picker->saveSelected(QUrl::fromLocalFile(saved));
+        QVERIFY(w->lift->saving());
+        emit w->liftPicker->saveSelected(QUrl::fromLocalFile(saved));
+        QVERIFY(!w->lift->saving());
+        QTRY_VERIFY(QFile::exists(saved));
+        const QImage cutout(saved);
+        QCOMPARE(cutout.size(), QSize(80, 80));
+        QCOMPARE(qAlpha(cutout.pixel(0, 0)), 0);
+        QCOMPARE(qAlpha(cutout.pixel(40, 40)), 255);
+        QVERIFY(w->lift->lifted());
+        // A dialog that can't be shown says so, as the window's own does.
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        const auto said = [&](const QString &text) {
+            for (const auto &notice : notices)
+                if (notice.first().toString() == text)
+                    return true;
+            return false;
+        };
+        w->lift->save();
+        emit w->liftPicker->failed("No dialog to ask with.");
+        QVERIFY(!w->lift->saving());
+        QVERIFY(said("No dialog to ask with."));
+        auto *edit = findItem(pill, "liftEdit");
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          edit->mapToScene(QPointF(edit->width() / 2, edit->height() / 2)).toPoint());
+        QTRY_COMPARE(w->launched.size(), 1);
+        QCOMPARE(w->launched.first().first(), QString("/opt/fake/omasnap"));
+        const QString file = w->launched.first().value(1);
+        QVERIFY(file.startsWith(m_dir.filePath("pill/lift/kept/")));
+        QCOMPARE(QImage(file).size(), QSize(80, 80));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        // The dialog is no part of the window: what Save was pressed on is
+        // written even when it was put back before the dialog answered.
+        w->lift->liftAt(QPointF(0.5, 0.5));
+        QTRY_VERIFY(w->lift->lifted());
+        w->lift->save();
+        w->lift->drop();
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        const QString later = m_dir.filePath("pill-later.png");
+        emit w->liftPicker->saveSelected(QUrl::fromLocalFile(later));
+        QTRY_VERIFY(QFile::exists(later));
+        QCOMPARE(QImage(later).size(), QSize(80, 80));
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // Lifted by the button, with the pointer away, it stays until the
+    // pointer has come near it once; then away from it and the pill for the
+    // delay, it lets go by itself.
+    void itLetsGoOnlyOnceThePointerHasBeenNear() {
+        auto w = openPicture("letgo");
+        auto *button = findItem(w->window->contentItem(), "liftButton");
+        QVERIFY(button && button->isVisible());
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY(view->property("liftSettled").toBool());
+        const QPoint away(w->window->width() - 10, w->window->height() / 2);
+        QTest::mouseMove(w->window, away);
+        QTest::qWait(view->property("letGoDelay").toInt() + 800);
+        QVERIFY(w->lift->lifted());
+        QTest::mouseMove(w->window, on(w.get(), QPointF(0.5, 0.5)));
+        QTRY_VERIFY(view->property("pointerNear").toBool());
+        QElapsedTimer clock;
+        clock.start();
+        QTest::mouseMove(w->window, away);
+        QTRY_COMPARE_WITH_TIMEOUT(w->lift->state(), Lift::State::Idle, 4000);
+        QVERIFY(clock.elapsed() >= view->property("letGoDelay").toInt());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     // With no pointer on the picture (the margin beside it), L lifts what
     // the picture is framed round, as the button does: omalift with no
-    // point. The grid opening puts it back.
+    // point. With the pointer on it, L lifts there, and a second L elsewhere
+    // keeps the pill by the pointer. The grid opening puts it back.
     void lAndTheButtonLiftWhatThePictureIsFramedRound() {
         auto w = openPicture("framed");
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
         QVERIFY(on(w.get(), QPointF(0.5, 0)).y() > 8);
         QTest::mouseMove(w->window, QPoint(450, 8));
         QTest::keyClick(w->window, Qt::Key_L);
@@ -1188,6 +1306,15 @@ private slots:
         QTRY_VERIFY(w->lift->lifted());
         QCOMPARE(w->omalift->lifts(), 2);
         QCOMPARE(w->omalift->lastLift(), QString("framed"));
+
+        const QPoint first = on(w.get(), QPointF(0.3, 0.4)), second = on(w.get(), QPointF(0.7, 0.6));
+        QTest::mouseMove(w->window, first);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QTRY_VERIFY(view->property("liftSettled").toBool() && w->omalift->lifts() == 3);
+        QTest::mouseMove(w->window, second);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QTRY_VERIFY(view->property("liftSettled").toBool() && w->omalift->lifts() == 4);
+        QCOMPARE(view->property("liftAnchor").toPointF(), QPointF(view->mapFromScene(second)));
 
         QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier);
         QTRY_VERIFY(w->window->property("gridShown").toBool());

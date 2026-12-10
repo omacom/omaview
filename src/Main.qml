@@ -62,6 +62,7 @@ ApplicationWindow {
     // Only where lifting can work (lift.liftable).
     readonly property var liftShortcuts: [
         { keys: qsTr("Long press") + "  L", action: qsTr("Lift the subject out of the picture") },
+        { keys: "Ctrl+S  E", action: qsTr("Save what's lifted, or edit it in Omasnap") },
         { keys: "Esc  " + qsTr("Click elsewhere"), action: qsTr("Put it back") }
     ]
     readonly property var videoShortcuts: [
@@ -420,9 +421,10 @@ ApplicationWindow {
     Shortcut { sequences: ["Return", "Enter"]; enabled: backend.ended && backend.nextName !== ""; onActivated: backend.next() }
     Shortcut { sequence: "I"; enabled: backend.hasMedia; onActivated: infoCard.opened ? infoCard.close() : infoCard.open() }
     Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: lift.lifted ? lift.copy() : backend.copy() }
-    Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: backend.saveFrame() }
+    Shortcut { sequence: "Ctrl+S"; enabled: win.playable || lift.lifted; onActivated: lift.lifted ? lift.save() : backend.saveFrame() }
     Shortcut { sequence: "Ctrl+P"; enabled: win.picture; onActivated: backend.print() }
-    Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: backend.edit() }
+    // While something is lifted, E edits that rather than the whole picture.
+    Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: lift.lifted ? lift.edit() : backend.edit() }
     // Recoverable from the Trash, and with Ctrl+Z, so it doesn't ask first,
     // as Omarchy's imv binding didn't.
     Shortcut {
@@ -489,6 +491,8 @@ ApplicationWindow {
             transparent: backend.transparent
             vectorSize: backend.pictureSize
             turn: backend.rotation
+            liftSaveArea: pill.item ? Qt.rect(pill.item.x, pill.item.y, pill.item.width, pill.item.height) : Qt.rect(0, 0, 0, 0)
+            liftSaveHovered: pill.item !== null && pill.item.hovered
             onZoomChanged: win.poke()
             // Once both sides have turned, not in between.
             onTurnedWidthChanged: Qt.callLater(win.sizeToMedia)
@@ -856,6 +860,26 @@ ApplicationWindow {
                 opacity: 0
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: 150 } }
+            }
+        }
+
+        // Save and Edit, in a pill beside the hand (LiftPill.qml), made the
+        // first time something is lifted.
+        Loader {
+            id: pill
+            objectName: "liftPillLoader"
+            Connections {
+                target: lift
+                function onStateChanged() {
+                    if (lift.active && pill.status === Loader.Null)
+                        pill.setSource("LiftPill.qml", { view: pictureView })
+                }
+            }
+            Binding {
+                target: pill.item
+                property: "rightToLeft"
+                value: win.rightToLeft
+                when: pill.item !== null
             }
         }
     }

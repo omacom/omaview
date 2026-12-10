@@ -19,6 +19,7 @@
 #include "omalift.h"
 
 class Backend;
+class FilePicker;
 
 // Lifting the subject out of the picture shown, with the optional omalift
 // command (omalift.h). A press held still reads the picture
@@ -60,6 +61,8 @@ class Lift : public QObject {
     // The subject as omalift's mask has it, white, at most 1024 px across:
     // the light keeps to it.
     Q_PROPERTY(QUrl veilSource READ veilSource NOTIFY traced)
+    // The save dialog is open for what's lifted.
+    Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
 
 public:
     enum class State { Idle, Analysing, Lifted };
@@ -81,6 +84,8 @@ public:
         // it has hung.
         int readTimeoutMs = 300000;
         int liftTimeoutMs = 30000;
+        // Save's own dialog, apart from the window's; null is the portal's.
+        FilePicker *picker = nullptr;
     };
 
     Lift(Backend *backend, const Options &options, QObject *parent = nullptr);
@@ -104,6 +109,7 @@ public:
     QSizeF outlineSize() const { return QSizeF(m_pictureSize); }
     QVariantList outline() const;
     QUrl veilSource() const;
+    bool saving() const { return m_saving; }
     // The reading's file once the picture is read, for tests.
     QString readingFile() const { return m_reading; }
 
@@ -131,6 +137,12 @@ public:
     Q_INVOKABLE void drop();
     // Ctrl+C: on the clipboard again, in case something else was copied.
     Q_INVOKABLE void copy();
+    // Saves what's lifted where the dialog says, turned as it shows.
+    Q_INVOKABLE void save();
+    // Opens what's lifted in Omasnap, as a PNG written under the cache and
+    // kept a day, since Omasnap may read it after this window has closed;
+    // puts it back once Omasnap has started: the work goes on there.
+    Q_INVOKABLE void edit();
 
 signals:
     void availableChanged();
@@ -139,6 +151,7 @@ signals:
     void cutoutChanged();
     // The subject is known, its edge and veil ready, ahead of its cutout.
     void traced();
+    void savingChanged();
     void notice(const QString &text);
 
 private:
@@ -165,6 +178,9 @@ private:
 
     Backend *m_backend;
     Options m_options;
+    std::unique_ptr<FilePicker> m_ownPicker;
+    FilePicker *m_picker;
+    bool m_saving = false;
     // A press's work, one job at a time and in order, so a lift waits for
     // the reading it needs.
     QThreadPool m_pool;
@@ -202,6 +218,13 @@ private:
     // The press of what's lifted, or being lifted.
     QPointF m_pressAt = QPointF(-1, -1);
     QImage m_cutout;
+    // What Save was pressed on, kept until its dialog answers.
+    struct Saving {
+        QImage cutout;
+        int rotation = 0;
+        QString source;
+    };
+    Saving m_toSave;
     QRectF m_cutoutRect;
     QSize m_pictureSize;  // upright, as the outline is
     QPolygonF m_outline;

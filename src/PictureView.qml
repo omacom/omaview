@@ -88,8 +88,10 @@ Item {
     }
     // The button: what the picture is framed round, wherever it is in it.
     function liftFramed() {
-        if (ready)
-            lift.liftFramed()
+        if (!ready)
+            return
+        liftAnchor = Qt.point(-1, -1)
+        lift.liftFramed()
     }
     // L: what's under the pointer, or, with the pointer off the picture (the
     // margin beside it, or outside the window), as the button does.
@@ -97,11 +99,79 @@ Item {
         if (mouseHover.hovered) {
             const p = mouseHover.point.position, at = pictureAt(p.x, p.y)
             if (at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1) {
+                liftAnchor = p
                 liftAt(p.x, p.y)
                 return
             }
         }
         liftFramed()
+    }
+    // Where the hand was as the lift came, in this view's coordinates, for
+    // the Save and Edit pill to appear beside: the press, or the pointer for
+    // L. None (-1, -1) for the button, or L with the pointer elsewhere: then
+    // it's the subject's middle.
+    property point liftAnchor: Qt.point(-1, -1)
+    // Lifted and at rest: the pill shows.
+    readonly property bool liftSettled: liftLayer.item !== null && liftLayer.item.resting && !liftLayer.item.releasing
+    readonly property bool liftReleasing: liftLayer.item !== null && liftLayer.item.releasing
+
+    // At rest, what's lifted lets go by itself once the mouse has been on
+    // it or the pill (liftSaveArea, in this view's coordinates, and its own
+    // hover) and then away from both for letGoDelay: long enough to travel
+    // from one to the other, short enough to feel automatic. Not before the
+    // mouse has come near once, so the button or L with the mouse elsewhere
+    // waits, as a touch does, for a click elsewhere. Both count a margin
+    // round them, so their edges don't flicker. Never with the save dialog
+    // open.
+    property rect liftSaveArea
+    property bool liftSaveHovered: false
+    property int letGoDelay: 1200
+    readonly property real letGoMargin: 12
+    readonly property bool pointerNear: {
+        // pictureAt goes through the frame, which the binding can't see:
+        // read here, a zoom, pan or turn under a still pointer counts too.
+        void (frame.x + frame.y + frame.width + frame.height + frame.rotation)
+        if (liftSaveHovered)
+            return true
+        if (!mouseHover.hovered || !lift.lifted)
+            return false
+        const p = mouseHover.point.position
+        const m = letGoMargin
+        const s = liftSaveArea
+        if (p.x >= s.x - m && p.x <= s.x + s.width + m && p.y >= s.y - m && p.y <= s.y + s.height + m)
+            return true
+        for (const [dx, dy] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m], [m, m], [-m, -m], [m, -m], [-m, m]])
+            if (lift.holds(pictureAt(p.x + dx, p.y + dy)))
+                return true
+        return false
+    }
+    property bool pointerCame: false
+    onPointerNearChanged: if (pointerNear && liftSettled) pointerCame = true
+    onLiftSettledChanged: pointerCame = liftSettled && pointerNear
+    Timer {
+        id: letGo
+        objectName: "liftLetGo"
+        interval: view.letGoDelay
+        running: view.liftSettled && view.pointerCame && !view.pointerNear && !lift.saving
+        onTriggered: view.putBack()
+    }
+
+    // Where what's lifted shows in this view, through the frame's zoom, pan
+    // and quarter turns: the box round its turned corners.
+    readonly property rect liftedBounds: {
+        const r = lift.cutoutRect
+        const cx = frame.width / 2, cy = frame.height / 2
+        const angle = view.turn * Math.PI / 180, cos = Math.round(Math.cos(angle)), sin = Math.round(Math.sin(angle))
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+        for (const [fx, fy] of [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]]) {
+            const dx = fx * frame.width - cx, dy = fy * frame.height - cy
+            const x = frame.x + cx + dx * cos - dy * sin, y = frame.y + cy + dx * sin + dy * cos
+            left = Math.min(left, x)
+            right = Math.max(right, x)
+            top = Math.min(top, y)
+            bottom = Math.max(bottom, y)
+        }
+        return Qt.rect(left, top, right - left, bottom - top)
     }
     // The controls step aside while something is being lifted or is lifted,
     // so the picture shows clean: from the moment it's asked for, never on a
@@ -232,6 +302,7 @@ Item {
             if (lift.lifted && lift.holds(view.pictureAt(point.position.x, point.position.y)))
                 return
             lifting = true
+            view.liftAnchor = point.position
             view.liftAt(point.position.x, point.position.y)
         }
         onTapped: eventPoint => {

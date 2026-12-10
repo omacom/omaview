@@ -258,9 +258,13 @@ QString Backend::nextName() const {
 
 bool Backend::canEdit() const {
     // Looked for once: bindings ask on every file.
-    static const bool omasnap = !QStandardPaths::findExecutable("omasnap").isEmpty();
-    static const bool omacut = !QStandardPaths::findExecutable("omacut").isEmpty();
-    return m_source.isLocalFile() && (m_picture ? omasnap : omacut);
+    if (!m_editors) {
+        const auto find = [this](const QString &name) {
+            return m_options.findTool ? m_options.findTool(name) : QStandardPaths::findExecutable(name);
+        };
+        m_editors = std::make_pair(!find("omasnap").isEmpty(), !find("omacut").isEmpty());
+    }
+    return m_source.isLocalFile() && (m_picture ? m_editors->first : m_editors->second);
 }
 
 QUrl Backend::pictureSource() const {
@@ -1493,21 +1497,29 @@ void Backend::saveFrame() {
         folder = QDir::homePath();
     const QString base = m_source.isLocalFile() ? QFileInfo(m_source.toLocalFile()).completeBaseName() : "omaview";
     const QString name = QString("%1-%2.png").arg(base, clock(m_position).replace(':', '-'));
-    m_picker->saveImage(QUrl::fromLocalFile(folder + "/" + name));
+    m_picker->saveImage(QUrl::fromLocalFile(folder + "/" + name), tr("Save Frame"));
 }
 
 void Backend::edit() {
     // Cutting is Omacut's job and drawing on a picture Omasnap's: the file is
     // handed over rather than either grown in here.
-    const QString name = m_picture ? QStringLiteral("Omasnap") : QStringLiteral("Omacut");
-    const QString tool = QStandardPaths::findExecutable(name.toLower());
-    if (tool.isEmpty() || !m_source.isLocalFile())
+    if (!m_source.isLocalFile())
         return;
     pause();
-    if (QProcess::startDetached(tool, {m_source.toLocalFile()}))
+    openIn(m_picture ? QStringLiteral("Omasnap") : QStringLiteral("Omacut"), m_source.toLocalFile());
+}
+
+bool Backend::openIn(const QString &name, const QString &path) {
+    const QString tool = m_options.findTool ? m_options.findTool(name.toLower())
+                                            : QStandardPaths::findExecutable(name.toLower());
+    if (tool.isEmpty() || path.isEmpty())
+        return false;
+    const bool started = m_options.startTool ? m_options.startTool(tool, {path}) : QProcess::startDetached(tool, {path});
+    if (started)
         emit notice(tr("Opened in %1").arg(name));
     else
         emit notice(tr("%1 could not be started.").arg(name));
+    return started;
 }
 
 void Backend::rotate(int degrees) {

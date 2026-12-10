@@ -2,7 +2,10 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDir>
+#include <QEventLoopLocker>
+#include <QSaveFile>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -19,6 +22,7 @@
 #include "backend.h"
 #include "frames.h"
 #include "picture.h"
+#include "portalfilepicker.h"
 
 #ifdef Q_OS_LINUX
 #include <cerrno>
@@ -117,6 +121,26 @@ QPolygonF smoothLoop(const QPolygonF &points, double sigma) {
     return smooth;
 }
 
+// The cutout's PNG for Omasnap, in a folder of its own under the cache's
+// `kept`, so it keeps its name; ones over a day old go as it's written.
+QString keep(const QString &cache, const QString &name, const QByteArray &png) {
+    static std::atomic<quint64> count{0};
+    const QDir kept(cache + "/kept");
+    const QDateTime now = QDateTime::currentDateTime();
+    if (!QFileInfo(kept.path()).isSymLink())
+        for (const QFileInfo &folder : kept.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))
+            if (folder.lastModified().secsTo(now) > 24 * 3600)
+                QDir(folder.filePath()).removeRecursively();
+    const QString folder =
+        kept.filePath(QString::number(now.toMSecsSinceEpoch()) + "-" + QString::number(++count));
+    if (!QDir().mkpath(folder))
+        return {};
+    QSaveFile file(folder + "/" + name);
+    if (!file.open(QIODevice::WriteOnly) || file.write(png) != png.size() || !file.commit())
+        return {};
+    return file.fileName();
+}
+
 // The picture through the cut's mask, cropped to it: straight alpha, so the
 // colours at a soft edge survive into a PNG. A picture that was see-through
 // already stays so.
@@ -181,7 +205,53 @@ private:
 }  // namespace
 
 Lift::Lift(Backend *backend, const Options &options, QObject *parent)
-    : QObject(parent), m_backend(backend), m_options(options), m_shown(std::make_shared<Shown>()) {
+    : QObject(parent), m_backend(backend), m_options(options), m_picker(options.picker),
+      m_shown(std::make_shared<Shown>()) {
+    if (!m_picker) {
+        m_ownPicker = std::make_unique<PortalFilePicker>();
+        m_picker = m_ownPicker.get();
+    }
+    connect(m_picker, &FilePicker::saveSelected, this, [this](const QUrl &url) {
+        if (!std::exchange(m_saving, false))
+            return;
+        emit savingChanged();
+        // What Save was pressed on: the dialog is no part of the window,
+        // and the cutout may have been put back while it was open.
+        const Saving saving = std::exchange(m_toSave, {});
+        const QString path = url.toLocalFile();
+        if (saving.cutout.isNull() || path.isEmpty())
+            return;
+        if (QFileInfo(path) == QFileInfo(saving.source)) {
+            emit notice(tr("Won't save over the picture itself."));
+            return;
+        }
+        const QImage cutout = saving.cutout;
+        const int rotation = saving.rotation;
+        QPointer<Lift> self(this);
+        (void)QtConcurrent::run([self, cutout, rotation, path] {
+            QEventLoopLocker keepRunning;
+            QString error;
+            const bool saved = frames::savePng(turned(cutout, rotation), path, &error, frames::cutoutPngQuality);
+            QMetaObject::invokeMethod(qApp, [self, saved, path, error] {
+                if (self)
+                    emit self->notice(saved ? tr("Saved %1").arg(QFileInfo(path).fileName())
+                                            : tr("Could not save the cutout: %1").arg(error));
+            }, Qt::QueuedConnection);
+        });
+    });
+    const auto closed = [this] {
+        m_toSave = {};
+        if (!std::exchange(m_saving, false))
+            return false;
+        emit savingChanged();
+        return true;
+    };
+    connect(m_picker, &FilePicker::cancelled, this, closed);
+    // The dialog could not be shown: said, as the window says it of its own.
+    connect(m_picker, &FilePicker::failed, this, [this, closed](const QString &message) {
+        if (closed())
+            emit notice(message);
+    });
     m_pool.setMaxThreadCount(1);
     m_sharing.setMaxThreadCount(1);
     m_started = options.readAheadFromStart;
@@ -770,4 +840,39 @@ void Lift::share(bool announce) {
 void Lift::copy() {
     if (m_state == State::Lifted)
         share(true);
+}
+
+void Lift::save() {
+    if (m_state != State::Lifted)
+        return;
+    QString folder = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    if (!QDir(folder).exists())
+        folder = QDir::homePath();
+    m_toSave = {m_cutout, m_backend->rotation(), m_backend->filePath()};
+    if (!std::exchange(m_saving, true))
+        emit savingChanged();
+    const QString base = QFileInfo(m_backend->filePath()).completeBaseName();
+    m_picker->saveImage(QUrl::fromLocalFile(folder + "/" + base + "-cutout.png"), tr("Save Subject"));
+}
+
+void Lift::edit() {
+    if (m_state != State::Lifted)
+        return;
+    const QImage cutout = m_cutout;
+    const int rotation = m_backend->rotation();
+    const QString cache = cacheDirectory();
+    const QString name = QFileInfo(m_backend->filePath()).completeBaseName() + "-cutout.png";
+    const quint64 serial = m_serial;
+    QPointer<Lift> self(this);
+    (void)QtConcurrent::run(&m_sharing, [self, cutout, rotation, cache, name, serial] {
+        const QString path = keep(cache, name, png(turned(cutout, rotation)));
+        QMetaObject::invokeMethod(qApp, [self, path, serial] {
+            if (!self)
+                return;
+            if (path.isEmpty())
+                emit self->notice(tr("Could not write the cutout for Omasnap"));
+            else if (self->m_backend->openIn(QStringLiteral("Omasnap"), path) && serial == self->m_serial)
+                self->drop();
+        }, Qt::QueuedConnection);
+    });
 }

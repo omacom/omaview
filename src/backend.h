@@ -14,7 +14,9 @@
 #include <QVariantList>
 #include <QVideoFrame>
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -95,6 +97,10 @@ public:
         FilePicker *picker = nullptr; // tests answer the dialogs; null is the portal
         bool previews = true;
         int previewDelayMs = 3000;
+        // Where an editor is (empty when it isn't installed) and how it is
+        // started, detached: tests stand in for both.
+        std::function<QString(const QString &name)> findTool;
+        std::function<bool(const QString &program, const QStringList &arguments)> startTool;
     };
 
     explicit Backend(QObject *parent = nullptr);
@@ -195,6 +201,9 @@ public:
     Q_INVOKABLE void copy();
     Q_INVOKABLE void saveFrame();
     Q_INVOKABLE void edit();
+    // Hands a file to Omasnap (a picture) or Omacut, as edit() does the one
+    // shown, with the same notices; true once it has started.
+    bool openIn(const QString &name, const QString &path);
     // Turns the picture as it shows, by quarter turns; the file is never
     // changed.
     Q_INVOKABLE void rotate(int degrees);
@@ -308,6 +317,7 @@ private:
     void startPreviews();
 
     Options m_options;
+    mutable std::optional<std::pair<bool, bool>> m_editors;  // Omasnap, Omacut installed
     std::unique_ptr<FilePicker> m_ownPicker;
     FilePicker *m_picker = nullptr;
     Positions m_positions;
