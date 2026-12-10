@@ -1139,6 +1139,35 @@ private slots:
         omalift.unset("hold");
     }
 
+    // The light runs across what's lifted, and it rises under the press
+    // that holds it; let go, it rests, the picture dimmed behind it, with
+    // the light going round its edge; a click elsewhere fades it all back.
+    void theLightRunsAndTheSubjectRests() {
+        auto w = openPicture("light");
+        const QPoint middle = on(w.get(), QPointF(0.5, 0.5));
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_VERIFY(w->lift->active());
+        auto *layer = find<QQuickItem>(w.get(), "liftLayer");
+        auto *light = find<QQuickItem>(w.get(), "liftLight");
+        auto *cutout = find<QQuickItem>(w.get(), "liftCutout");
+        QTRY_VERIFY(light->property("sweeping").toBool());
+        QTRY_VERIFY(layer->property("settled").toBool());
+        QTRY_VERIFY(cutout->property("rise").toDouble() > 1.01);
+        QVERIFY(!layer->property("resting").toBool());
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_VERIFY(layer->property("resting").toBool());
+        QTRY_COMPARE(cutout->property("rise").toDouble(), 1.0);
+        QTRY_COMPARE(find<QQuickItem>(w.get(), "liftDim")->opacity(), layer->property("dimLevel").toDouble());
+        QTRY_VERIFY(find<QQuickItem>(w.get(), "liftOrbit")->isVisible());
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.1, 0.9)));
+        QVERIFY(layer->property("releasing").toBool());
+        QVERIFY(w->lift->lifted());
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        QTRY_VERIFY(!find<QQuickItem>(w.get(), "liftDim")->isVisible());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     // With no pointer on the picture (the margin beside it), L lifts what
     // the picture is framed round, as the button does: omalift with no
     // point. The grid opening puts it back.

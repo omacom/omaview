@@ -106,8 +106,10 @@ Item {
     // The controls step aside while something is being lifted or is lifted,
     // so the picture shows clean: from the moment it's asked for, never on a
     // click, which is over before then.
-    readonly property bool liftClears: lift.active
+    readonly property bool liftClears: lift.active && !(liftLayer.item && liftLayer.item.releasing)
     readonly property int liftEaseMs: 230
+    // The press that lifted is still down: what's lifted rises under it.
+    readonly property bool liftHeld: pressing.pressed && pressing.lifting
 
     function panBy(dx, dy) {
         panX += dx
@@ -237,8 +239,13 @@ Item {
                 view.putBack()
         }
     }
-    // Puts back what's lifted.
-    function putBack() { lift.drop() }
+    // Puts back what's lifted, fading as letting go does once it rests.
+    function putBack() {
+        if (liftLayer.item && liftLayer.item.resting)
+            liftLayer.item.letGo()
+        else
+            lift.drop()
+    }
     Timer {
         id: holding
         objectName: "liftHolding"

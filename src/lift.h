@@ -4,14 +4,17 @@
 #include <QMutex>
 #include <QObject>
 #include <QPointF>
+#include <QPolygonF>
 #include <QQuickImageProvider>
 #include <QRectF>
 #include <QTemporaryDir>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantList>
 #include <atomic>
 #include <memory>
+#include <vector>
 
 #include "omalift.h"
 
@@ -47,6 +50,16 @@ class Lift : public QObject {
     Q_PROPERTY(QPointF pressPoint READ pressPoint NOTIFY stateChanged)
     Q_PROPERTY(QRectF cutoutRect READ cutoutRect NOTIFY cutoutChanged)
     Q_PROPERTY(QUrl cutoutSource READ cutoutSource NOTIFY cutoutChanged)
+    // The edge of what was pressed, which the light lights as it passes and
+    // the subject rests with: a closed loop of evenly spaced points in the
+    // upright picture's pixels (outlineSize), clockwise on screen, starting
+    // from its point farthest from the press. Known, with the veil, as soon
+    // as omalift answers (traced), ahead of the cutout.
+    Q_PROPERTY(QSizeF outlineSize READ outlineSize NOTIFY traced)
+    Q_PROPERTY(QVariantList outline READ outline NOTIFY traced)
+    // The subject as omalift's mask has it, white, at most 1024 px across:
+    // the light keeps to it.
+    Q_PROPERTY(QUrl veilSource READ veilSource NOTIFY traced)
 
 public:
     enum class State { Idle, Analysing, Lifted };
@@ -88,6 +101,9 @@ public:
     QRectF cutoutRect() const { return m_cutoutRect; }
     QSize cutoutSize() const { return m_cutout.size(); }
     QUrl cutoutSource() const;
+    QSizeF outlineSize() const { return QSizeF(m_pictureSize); }
+    QVariantList outline() const;
+    QUrl veilSource() const;
     // The reading's file once the picture is read, for tests.
     QString readingFile() const { return m_reading; }
 
@@ -121,6 +137,8 @@ signals:
     void liftableChanged();
     void stateChanged();
     void cutoutChanged();
+    // The subject is known, its edge and veil ready, ahead of its cutout.
+    void traced();
     void notice(const QString &text);
 
 private:
@@ -138,6 +156,7 @@ private:
     void liftFrom(QPointF at);
     void onResult(const Result &result);
     void land(const Result &result);
+    void setOutline(const QList<QPolygonF> &loops);
     void fail(const QString &why);
     void clear();
     void share(bool announce);
@@ -179,11 +198,14 @@ private:
     QPointF m_wantedAt = QPointF(-1, -1);
     bool m_asked = false;
     bool m_framed = false;  // the lift asked for has no point: liftFramed
-    std::unique_ptr<Result> m_early;
+    std::vector<Result> m_early;
     // The press of what's lifted, or being lifted.
     QPointF m_pressAt = QPointF(-1, -1);
     QImage m_cutout;
     QRectF m_cutoutRect;
+    QSize m_pictureSize;  // upright, as the outline is
+    QPolygonF m_outline;
+    QImage m_veil;
     std::shared_ptr<Shown> m_shown;
     quint64 m_serial = 0;
 };

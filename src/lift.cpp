@@ -13,6 +13,8 @@
 #include <QStandardPaths>
 #include <QTransform>
 #include <QtConcurrent>
+#include <cmath>
+#include <limits>
 
 #include "backend.h"
 #include "frames.h"
@@ -71,6 +73,50 @@ void sweep(const QString &cache) {
     }
 }
 
+// The subject in white, the picture at most 1024 pixels across, as
+// omalift's mask has it: the light keeps to it.
+QImage veilOf(const omalift::Cut &cut, QSize picture) {
+    if (cut.mask.isNull() || picture.isEmpty())
+        return {};
+    const double scale = std::min(1.0, 1024.0 / std::max(picture.width(), picture.height()));
+    const QSize size(std::max(1, qRound(picture.width() * scale)), std::max(1, qRound(picture.height() * scale)));
+    const QRect at = QRectF(cut.bounds.x() * scale, cut.bounds.y() * scale, cut.bounds.width() * scale,
+                            cut.bounds.height() * scale)
+                         .toAlignedRect()
+                         .intersected(QRect(QPoint(0, 0), size));
+    QImage veil(size, QImage::Format_ARGB32_Premultiplied);
+    veil.fill(Qt::transparent);
+    if (at.isEmpty())
+        return veil;
+    const QImage small = cut.mask.scaled(at.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    for (int y = 0; y < small.height(); ++y) {
+        const uchar *in = small.constScanLine(y);
+        QRgb *line = reinterpret_cast<QRgb *>(veil.scanLine(at.top() + y)) + at.left();
+        for (int x = 0; x < small.width(); ++x)
+            line[x] = qRgba(in[x], in[x], in[x], in[x]);
+    }
+    return veil;
+}
+
+// The loop with each point the Gaussian-weighted mean of its neighbours,
+// `sigma` points either way, wrapping round.
+QPolygonF smoothLoop(const QPolygonF &points, double sigma) {
+    const int n = int(points.size());
+    const int reach = int(std::ceil(3 * sigma));
+    std::vector<double> weights(2 * reach + 1);
+    double total = 0;
+    for (int j = -reach; j <= reach; ++j)
+        total += weights[j + reach] = std::exp(-j * j / (2 * sigma * sigma));
+    QPolygonF smooth(n);
+    for (int i = 0; i < n; ++i) {
+        QPointF sum;
+        for (int j = -reach; j <= reach; ++j)
+            sum += points[((i + j) % n + n) % n] * weights[j + reach];
+        smooth[i] = sum / total;
+    }
+    return smooth;
+}
+
 // The picture through the cut's mask, cropped to it: straight alpha, so the
 // colours at a soft edge survive into a PNG. A picture that was see-through
 // already stays so.
@@ -92,10 +138,12 @@ QImage cutoutOf(const QImage &picture, const omalift::Cut &cut) {
 struct Lift::Shown {
     QMutex lock;
     QImage image;
+    QImage veil;
 };
 
 struct Lift::Result {
-    enum Kind { Read, Lifted };
+    // Traced comes as soon as omalift answers, Lifted once it's cut out.
+    enum Kind { Read, Traced, Lifted };
     Kind kind = Read;
     quint64 generation = 0;
     quint64 request = 0;
@@ -106,6 +154,8 @@ struct Lift::Result {
     QString reading;
     QImage cutout;
     QRect bounds;
+    QList<QPolygonF> outline;
+    QImage veil;
 };
 
 namespace {
@@ -167,10 +217,21 @@ Lift::~Lift() {
 
 QQuickImageProvider *Lift::imageProvider() {
     const std::shared_ptr<Shown> shown = m_shown;
-    return new CutoutProvider([shown](const QString &) {
+    return new CutoutProvider([shown](const QString &id) {
         QMutexLocker locker(&shown->lock);
-        return shown->image;
+        return id.startsWith(QLatin1String("veil/")) ? shown->veil : shown->image;
     });
+}
+
+QVariantList Lift::outline() const {
+    QVariantList list;
+    for (const QPointF &point : m_outline)
+        list << point;
+    return list;
+}
+
+QUrl Lift::veilSource() const {
+    return m_veil.isNull() ? QUrl() : QUrl(QStringLiteral("image://lift/veil/%1").arg(m_serial));
 }
 
 QUrl Lift::cutoutSource() const {
@@ -285,7 +346,7 @@ void Lift::prepare(QPointF at) {
     m_wantedAt = at;
     m_asked = false;
     m_framed = false;
-    m_early.reset();
+    m_early.clear();
     takeOverReading();
     if (!m_reading.isEmpty())
         liftFrom(at);
@@ -299,7 +360,7 @@ void Lift::unprepare() {
     // Not a lift after all: nothing it started goes on, and nothing stays
     // but a reading already done.
     m_wantedAt = QPointF(-1, -1);
-    m_early.reset();
+    m_early.clear();
     ++*m_request;
     if (m_readingNow) {
         stopReading();
@@ -320,7 +381,7 @@ void Lift::liftAt(QPointF at) {
     qCDebug(liftLog, "lift asked");
     // What was lifted goes; the press held here may have lifted ahead.
     const bool same = m_wantedAt.x() >= 0 && QLineF(m_wantedAt, at).length() < 0.002;
-    std::unique_ptr<Result> early = same ? std::move(m_early) : nullptr;
+    std::vector<Result> early = same ? std::exchange(m_early, {}) : std::vector<Result>();
     clear();
     takeOverReading();
     m_pressAt = at;
@@ -330,8 +391,9 @@ void Lift::liftAt(QPointF at) {
     // Always said, as the press point may have moved with the state the same.
     m_state = State::Analysing;
     emit stateChanged();
-    if (early) {
-        onResult(*early);
+    if (!early.empty()) {
+        for (const Result &result : early)
+            onResult(result);
     } else if (!m_reading.isEmpty()) {
         // Unless it's under way for this point already.
         if (!same)
@@ -347,7 +409,7 @@ void Lift::liftFramed() {
     qCDebug(liftLog, "lift asked, of what the picture is framed round");
     clear();
     takeOverReading();
-    m_early.reset();
+    m_early.clear();
     // The light gathers in the middle until the subject is known, then
     // starts from its middle.
     m_pressAt = QPointF(0.5, 0.5);
@@ -374,15 +436,19 @@ bool Lift::holds(QPointF at) const {
 // What's lifted, gone from the window.
 void Lift::clear() {
     m_pressAt = QPointF(-1, -1);
-    if (m_cutout.isNull())
+    if (m_cutout.isNull() && m_veil.isNull())
         return;
     m_cutout = QImage();
     m_cutoutRect = QRectF();
+    m_outline.clear();
+    m_veil = QImage();
     {
         QMutexLocker locker(&m_shown->lock);
         m_shown->image = QImage();
+        m_shown->veil = QImage();
     }
     emit cutoutChanged();
+    emit traced();
 }
 
 void Lift::drop() {
@@ -391,7 +457,7 @@ void Lift::drop() {
     m_wantedAt = QPointF(-1, -1);
     m_asked = false;
     m_framed = false;
-    m_early.reset();
+    m_early.clear();
     clear();
     setState(State::Idle);
 }
@@ -472,6 +538,23 @@ void Lift::liftFrom(QPointF at) {
         qCDebug(liftLog, "omalift answered in %lld ms", clock.elapsed());
         if (answer.outcome == omalift::Answer::Cancelled)
             return;
+        const auto send = [self](const Result &result) {
+            QMetaObject::invokeMethod(qApp, [self, result] {
+                if (self)
+                    self->onResult(result);
+            }, Qt::QueuedConnection);
+        };
+        if (answer.outcome == omalift::Answer::Lifted) {
+            // What shows at once: the edge and the veil, ahead of the cutout.
+            Result traced;
+            traced.kind = Result::Traced;
+            traced.generation = generation;
+            traced.request = request;
+            traced.outline = answer.cut.outline;
+            traced.bounds = answer.cut.bounds;
+            traced.veil = veilOf(answer.cut, size);
+            send(traced);
+        }
         Result result;
         result.kind = Result::Lifted;
         result.generation = generation;
@@ -487,10 +570,7 @@ void Lift::liftFrom(QPointF at) {
             result.unreadable = result.cutout.isNull();
             qCDebug(liftLog, "cut out in %lld ms", clock.elapsed());
         }
-        QMetaObject::invokeMethod(qApp, [self, result] {
-            if (self)
-                self->onResult(result);
-        }, Qt::QueuedConnection);
+        send(result);
     });
 }
 
@@ -527,7 +607,25 @@ void Lift::onResult(const Result &result) {
         return;
     if (!m_asked) {
         // Ahead of the long press: kept for it.
-        m_early = std::make_unique<Result>(result);
+        m_early.push_back(result);
+        return;
+    }
+    if (result.kind == Result::Traced) {
+        m_pictureSize = m_backend->pictureSize();
+        if (m_framed && !result.bounds.isEmpty() && !m_pictureSize.isEmpty()) {
+            // No press: the light starts from the subject's middle.
+            const QPointF middle = QRectF(result.bounds).center();
+            m_pressAt = QPointF(middle.x() / m_pictureSize.width(), middle.y() / m_pictureSize.height());
+            emit stateChanged();
+        }
+        setOutline(result.outline);
+        m_veil = result.veil;
+        ++m_serial;
+        {
+            QMutexLocker locker(&m_shown->lock);
+            m_shown->veil = m_veil;
+        }
+        emit traced();
         return;
     }
     if (result.failure) {
@@ -591,6 +689,57 @@ void Lift::land(const Result &result) {
     setState(State::Lifted);
     // Copied without a word, once: the lift is the sign it worked.
     share(false);
+}
+
+// The loop around the press, the outer edge nearest it, as evenly spaced
+// points from the one farthest from the press.
+void Lift::setOutline(const QList<QPolygonF> &loops) {
+    m_outline.clear();
+    const QPointF press(m_pressAt.x() * m_pictureSize.width(), m_pressAt.y() * m_pictureSize.height());
+    const QPolygonF *nearest = nullptr;
+    double best = std::numeric_limits<double>::max();
+    for (const QPolygonF &loop : loops) {
+        // Holes run the other way round, and are never it.
+        double area = 0;
+        for (int k = 0; k < loop.size(); ++k)
+            area += loop[k].x() * loop[(k + 1) % loop.size()].y() - loop[(k + 1) % loop.size()].x() * loop[k].y();
+        if (area <= 0)
+            continue;
+        for (const QPointF &point : loop) {
+            const double distance = QLineF(point, press).length();
+            if (distance < best) {
+                best = distance;
+                nearest = &loop;
+            }
+        }
+    }
+    if (!nearest || nearest->size() < 3)
+        return;
+    const QPolygonF &loop = *nearest;
+    int far = 0;
+    for (int k = 1; k < loop.size(); ++k)
+        if (QLineF(loop[k], press).length() > QLineF(loop[far], press).length())
+            far = k;
+    std::vector<double> along(loop.size() + 1, 0);
+    for (int k = 0; k < loop.size(); ++k)
+        along[k + 1] = along[k] + QLineF(loop[(far + k) % loop.size()], loop[(far + k + 1) % loop.size()]).length();
+    const double length = along.back();
+    if (length <= 0)
+        return;
+    // Enough that a whole-picture subject's edge, at 4K, has a point every
+    // ten pixels or so; smoothed only enough to take the mask's stairs out,
+    // so it keeps to the cutout's own edge.
+    QPolygonF points;
+    int k = 0;
+    for (int i = 0; i < 640; ++i) {
+        const double at = length * i / 640;
+        while (k + 1 < int(loop.size()) && along[k + 1] < at)
+            ++k;
+        const QPointF a = loop[(far + k) % loop.size()], b = loop[(far + k + 1) % loop.size()];
+        const double span = along[k + 1] - along[k];
+        points << (span > 0 ? a + (b - a) * ((at - along[k]) / span) : a);
+    }
+    m_outline = smoothLoop(points, 1);
 }
 
 // The cutout, turned as it shows, onto the clipboard, off the GUI thread.
