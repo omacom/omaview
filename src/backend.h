@@ -72,6 +72,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString subtitleText READ subtitleText NOTIFY subtitleTextChanged)
     Q_PROPERTY(QString subtitleLabel READ subtitleLabel NOTIFY tracksChanged)
     Q_PROPERTY(int subtitleChoices READ subtitleChoices NOTIFY tracksChanged)
+    Q_PROPERTY(QStringList subtitleLabels READ subtitleLabels NOTIFY tracksChanged)
+    Q_PROPERTY(int currentSubtitle READ currentSubtitle NOTIFY tracksChanged)
     Q_PROPERTY(QString audioLabel READ audioLabel NOTIFY tracksChanged)
     Q_PROPERTY(int audioTracks READ audioTracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList chapters READ chapters NOTIFY infoChanged)
@@ -135,6 +137,9 @@ public:
     QString subtitleText() const { return m_subtitleText; }
     QString subtitleLabel() const;
     int subtitleChoices() const { return int(m_subtitleChoices.size()); }
+    // Every choice's label, in C's order, and which is showing (-1: off).
+    QStringList subtitleLabels() const;
+    int currentSubtitle() const { return m_subtitleChoice; }
     QString audioLabel() const;
     int audioTracks() const { return int(m_audioLabels.size()); }
     QVariantList chapters() const { return m_chapters; }
@@ -180,6 +185,7 @@ public:
     // Plays the file over and over, and every file after it, until turned off.
     Q_INVOKABLE void toggleLoop();
     Q_INVOKABLE void cycleSubtitles();
+    Q_INVOKABLE void chooseSubtitles(int choice);
     Q_INVOKABLE void subtitlesOff();
     Q_INVOKABLE void cycleAudio();
     Q_INVOKABLE bool next();

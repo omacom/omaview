@@ -281,6 +281,35 @@ private slots:
         QCOMPARE(w->backend->subtitleLabel(), QString());
         QTest::keyClick(w->window, Qt::Key_C);
         QCOMPARE(w->backend->subtitleLabel(), QString("English"));
+        // A right click on the subtitles control lists every choice, Off
+        // first, to pick from: with the keys, or with a click. The control
+        // needs a window wide enough for it.
+        const QSize size = w->window->size();
+        w->window->resize(960, 540);
+        auto *subtitleButton = find<QQuickItem>(w.get(), "subtitleButton");
+        QTRY_VERIFY(subtitleButton->isVisible());
+        auto *subtitleMenu = find<QObject>(w.get(), "subtitleMenu");
+        auto openMenu = [&] {
+            QTest::mouseClick(w->window, Qt::RightButton, {},
+                              subtitleButton->mapToScene(QPointF(subtitleButton->width() / 2, subtitleButton->height() / 2)).toPoint());
+            QTRY_VERIFY(subtitleMenu->property("opened").toBool());
+        };
+        openMenu();
+        auto *subtitleList = find<QQuickItem>(w.get(), "subtitleList");
+        QCOMPARE(subtitleList->property("count").toInt(), 2);
+        QCOMPARE(subtitleList->property("currentIndex").toInt(), 1);  // English, as showing
+        QTest::keyClick(w->window, Qt::Key_Up);
+        QTest::keyClick(w->window, Qt::Key_Return);
+        QCOMPARE(w->backend->subtitleLabel(), QString());
+        QTRY_VERIFY(!subtitleMenu->property("visible").toBool());
+        openMenu();
+        QQuickItem *english = nullptr;
+        QMetaObject::invokeMethod(subtitleList, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, english), Q_ARG(int, 1));
+        QVERIFY(english);
+        QTest::mouseClick(w->window, Qt::LeftButton, {}, english->mapToScene(QPointF(english->width() / 2, english->height() / 2)).toPoint());
+        QCOMPARE(w->backend->subtitleLabel(), QString("English"));
+        QTRY_VERIFY(!subtitleMenu->property("visible").toBool());
+        w->window->resize(size);
 
         // Seeking with the keys, and a tenth of the way with the digits.
         w->backend->seek(1000);

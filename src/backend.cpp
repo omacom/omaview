@@ -282,6 +282,13 @@ QString Backend::subtitleLabel() const {
     return m_subtitleChoices.at(m_subtitleChoice).label;
 }
 
+QStringList Backend::subtitleLabels() const {
+    QStringList labels;
+    for (const SubtitleChoice &choice : m_subtitleChoices)
+        labels << choice.label;
+    return labels;
+}
+
 QString Backend::audioLabel() const {
     if (m_audioTrack < 0 || m_audioTrack >= m_audioLabels.size())
         return {};
@@ -1386,12 +1393,16 @@ void Backend::cycleSubtitles() {
     applySubtitle(next, true);
 }
 
-void Backend::subtitlesOff() {
-    // Straight off, however many tracks C would step through first, and
-    // remembered like any other choice.
-    if (m_subtitleChoices.isEmpty())
+void Backend::chooseSubtitles(int choice) {
+    // Straight to one of subtitleLabels by its place, or off (-1), however
+    // many tracks C would step through first, and remembered like C's choice.
+    if (m_subtitleChoices.isEmpty() || choice < -1 || choice >= m_subtitleChoices.size())
         return;
-    applySubtitle(-1, true);
+    applySubtitle(choice, true);
+}
+
+void Backend::subtitlesOff() {
+    chooseSubtitles(-1);
 }
 
 void Backend::cycleAudio() {

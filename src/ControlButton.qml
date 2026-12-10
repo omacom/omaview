@@ -16,8 +16,11 @@ Rectangle {
     property bool subtle: false
     // On, as a loop is: the icon takes the accent.
     property bool checked: false
+    // Has a menu, on a right click.
+    property bool menu: false
     readonly property bool labelled: text !== ""
     signal clicked()
+    signal menuRequested()
     implicitHeight: primary ? 46 : (labelled ? 30 : 36)
     implicitWidth: labelled ? row.implicitWidth + 20 : implicitHeight
     radius: Math.min(4, theme.radius)
@@ -55,6 +58,8 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: control.clicked()
+        // A right click passes through to what's beneath, unless there's a menu.
+        acceptedButtons: control.menu ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+        onClicked: mouse => mouse.button === Qt.RightButton ? control.menuRequested() : control.clicked()
     }
 }

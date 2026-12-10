@@ -70,7 +70,7 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `Ctrl+S` | Save the frame as a PNG |
 | `E` | Trim in Omacut |
 
-Click the picture to play or pause, double-click it for fullscreen, and scroll for volume. The bottom edge grows into a timeline with preview frames when the pointer comes near it.
+Click the picture to play or pause, double-click it for fullscreen, and scroll for volume. Right-click the subtitles control for every track at once, to pick one. The bottom edge grows into a timeline with preview frames when the pointer comes near it.
 
 ### Any file
 
