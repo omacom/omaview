@@ -272,9 +272,12 @@ Item {
                         border.color: theme.colors.selection
                         radius: theme.radius
                     }
-                    // On the choice showing from the start, before the transition ends,
-                    // so the keys act on it at once.
-                    onAboutToShow: subtitleList.currentIndex = backend.currentSubtitle + 1
+                    // On the choice showing, and in view however long the list, from
+                    // the start, before the transition ends, so the keys act on it at once.
+                    onAboutToShow: {
+                        subtitleList.currentIndex = backend.currentSubtitle + 1
+                        subtitleList.positionViewAtIndex(subtitleList.currentIndex, ListView.Contain)
+                    }
                     function choose(row) {
                         backend.chooseSubtitles(row - 1)
                         close()
@@ -298,17 +301,20 @@ Item {
                             width: ListView.view.width
                             height: 30
                             radius: Math.min(4, theme.radius)
-                            color: row.containsMouse || ListView.isCurrentItem ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                            // On the theme's background, so in its colours, light or dark.
+                            color: row.containsMouse || ListView.isCurrentItem
+                                   ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.12) : "transparent"
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: modelData
                             Text {
+                                objectName: "subtitleName"
                                 anchors.fill: parent
                                 anchors.leftMargin: 10
                                 anchors.rightMargin: 10
                                 verticalAlignment: Text.AlignVCenter
                                 text: modelData
                                 // What's showing now, in the accent.
-                                color: index === backend.currentSubtitle + 1 ? theme.accent : "#e6e6ea"
+                                color: index === backend.currentSubtitle + 1 ? theme.accent : theme.foreground
                                 font.pixelSize: 13
                                 elide: Text.ElideRight
                             }
