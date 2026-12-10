@@ -273,6 +273,14 @@ private slots:
         QTRY_COMPARE(subtitle->property("text").toString(), QString("Then we walked."));
         w->backend->seek(1500);
         shot(w.get(), "1-bare");
+        // Shift+C turns them straight off, and keeps them off (where C would
+        // bring them back), and C brings them back.
+        QTest::keyClick(w->window, Qt::Key_C, Qt::ShiftModifier);
+        QCOMPARE(w->backend->subtitleLabel(), QString());
+        QTest::keyClick(w->window, Qt::Key_C, Qt::ShiftModifier);
+        QCOMPARE(w->backend->subtitleLabel(), QString());
+        QTest::keyClick(w->window, Qt::Key_C);
+        QCOMPARE(w->backend->subtitleLabel(), QString("English"));
 
         // Seeking with the keys, and a tenth of the way with the digits.
         w->backend->seek(1000);

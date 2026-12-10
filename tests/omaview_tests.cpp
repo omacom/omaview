@@ -765,6 +765,20 @@ private slots:
         QCOMPARE(backend.subtitleLabel(), QString());
         backend.close();
 
+        // Shift+C goes straight off from any track, where C would step on to
+        // the next one first, and that's remembered too.
+        backend.setLanguage("en");
+        backend.open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.subtitleChoices() == 2, 10000);
+        backend.cycleSubtitles();
+        QCOMPARE(backend.subtitleLabel(), probe::languageName("en"));
+        backend.subtitlesOff();
+        QCOMPARE(backend.subtitleLabel(), QString());
+        backend.flush();
+        QCOMPARE(Positions(options.positionsPath).preferences().value("subtitleLanguage").toString(), QString("off"));
+        backend.close();
+        backend.setLanguage("da");
+
         // A language switch says again everything C++ translated.
         QSignalSpy tracks(&backend, &Backend::tracksChanged), info(&backend, &Backend::infoChanged),
             errors(&backend, &Backend::errorChanged);

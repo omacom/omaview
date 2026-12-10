@@ -180,6 +180,7 @@ public:
     // Plays the file over and over, and every file after it, until turned off.
     Q_INVOKABLE void toggleLoop();
     Q_INVOKABLE void cycleSubtitles();
+    Q_INVOKABLE void subtitlesOff();
     Q_INVOKABLE void cycleAudio();
     Q_INVOKABLE bool next();
     Q_INVOKABLE bool previous();

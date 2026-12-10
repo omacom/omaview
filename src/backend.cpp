@@ -1386,6 +1386,14 @@ void Backend::cycleSubtitles() {
     applySubtitle(next, true);
 }
 
+void Backend::subtitlesOff() {
+    // Straight off, however many tracks C would step through first, and
+    // remembered like any other choice.
+    if (m_subtitleChoices.isEmpty())
+        return;
+    applySubtitle(-1, true);
+}
+
 void Backend::cycleAudio() {
     if (m_audioLabels.size() < 2)
         return;
