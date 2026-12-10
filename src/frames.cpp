@@ -115,10 +115,10 @@ QImage extract(const QString &path, double at, QString *error) {
     return image;
 }
 
-bool savePng(const QImage &image, const QString &path, QString *error) {
+bool savePng(const QImage &image, const QString &path, QString *error, int quality) {
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly) || !image.save(&file, "PNG")) {
+    if (!file.open(QIODevice::WriteOnly) || !image.save(&file, "PNG", quality)) {
         if (error)
             *error = file.errorString();
         file.cancelWriting();

@@ -39,6 +39,8 @@ ApplicationWindow {
     // and they stay as they were from one file to the next.
     property bool overlayShown: true
     property bool gridShown: false
+    // The grid is for choosing another file: what was lifted goes.
+    onGridShownChanged: if (gridShown && lift.active) lift.drop()
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
     property bool sized: false
@@ -56,6 +58,11 @@ ApplicationWindow {
         { keys: "Space", action: qsTr("Pause or play an animation") },
         { keys: "Ctrl+P", action: qsTr("Print") },
         { keys: "E", action: qsTr("Edit in Omasnap") }
+    ]
+    // Only where lifting can work (lift.liftable).
+    readonly property var liftShortcuts: [
+        { keys: qsTr("Long press") + "  L", action: qsTr("Lift the subject out of the picture") },
+        { keys: "Esc  " + qsTr("Click elsewhere"), action: qsTr("Put it back") }
     ]
     readonly property var videoShortcuts: [
         { keys: "Space", action: qsTr("Play or pause") },
@@ -91,7 +98,7 @@ ApplicationWindow {
     ]
     readonly property var shortcutList: {
         const section = (title, rows) => [{ keys: "", action: title, header: true }].concat(rows)
-        const pictures = section(qsTr("Pictures"), pictureShortcuts)
+        const pictures = section(qsTr("Pictures"), lift.liftable ? pictureShortcuts.concat(liftShortcuts) : pictureShortcuts)
         const videos = section(qsTr("Videos and music"), videoShortcuts)
         return (backend.isPicture ? pictures.concat(videos) : videos.concat(pictures))
             .concat(section(qsTr("Any file"), commonShortcuts))
@@ -289,6 +296,12 @@ ApplicationWindow {
         function onRotationChanged() { win.poke() }
     }
 
+    // What came of a lift that didn't: nothing there, or why not.
+    Connections {
+        target: lift
+        function onNotice(text) { win.showMessage(text) }
+    }
+
     onClosing: backend.close()
 
     readonly property bool picture: backend.hasMedia && backend.isPicture
@@ -372,6 +385,7 @@ ApplicationWindow {
             backend.jumpChapter(1)
         }
     }
+    Shortcut { sequence: "L"; enabled: lift.liftable && !win.gridShown; onActivated: pictureView.liftUnderPointer() }
     Shortcut { sequence: "["; enabled: win.playable; onActivated: { backend.changeRate(-0.25); win.showLevel(true) } }
     Shortcut { sequence: "]"; enabled: win.playable; onActivated: { backend.changeRate(0.25); win.showLevel(true) } }
     Shortcut { sequence: "Backspace"; enabled: win.playable; onActivated: { backend.resetRate(); win.showLevel(true) } }
@@ -393,7 +407,9 @@ ApplicationWindow {
     Shortcut {
         sequence: "Esc"
         onActivated: {
-            if (win.overlayShown)
+            if (lift.active)
+                lift.drop()
+            else if (win.overlayShown)
                 win.overlayShown = false
             else if (win.fullscreen)
                 win.showNormal()
@@ -403,7 +419,7 @@ ApplicationWindow {
     Shortcut { sequence: "P"; onActivated: win.step(false) }
     Shortcut { sequences: ["Return", "Enter"]; enabled: backend.ended && backend.nextName !== ""; onActivated: backend.next() }
     Shortcut { sequence: "I"; enabled: backend.hasMedia; onActivated: infoCard.opened ? infoCard.close() : infoCard.open() }
-    Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: backend.copy() }
+    Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: lift.lifted ? lift.copy() : backend.copy() }
     Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: backend.saveFrame() }
     Shortcut { sequence: "Ctrl+P"; enabled: win.picture; onActivated: backend.print() }
     Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: backend.edit() }
@@ -631,9 +647,10 @@ ApplicationWindow {
         // Clicking plays and pauses; a double click is fullscreen, and its
         // second click undoes the first one's pause.
         // A picture only goes fullscreen.
+        // While something is lifted, clicks are the lift's.
         TapHandler {
             id: tap
-            enabled: backend.hasMedia
+            enabled: backend.hasMedia && !lift.active
             onTapped: {
                 if (!backend.isPicture)
                     backend.togglePlay()
@@ -826,6 +843,10 @@ ApplicationWindow {
             objectName: "overlay"
             anchors.fill: parent
             active: win.overlayShown && backend.hasMedia
+            // Aside while something is lifted, then back, with the dim.
+            opacity: pictureView.liftClears ? 0 : 1
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: pictureView.liftEaseMs } }
             sourceComponent: ControlsOverlay {
                 fullscreen: win.fullscreen
                 picture: pictureView

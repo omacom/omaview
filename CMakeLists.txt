@@ -58,6 +58,8 @@ set_tests_properties(omaview_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscr
 
 add_executable(ui_tests tests/ui_tests.cpp src/resources.qrc)
 target_link_libraries(ui_tests PRIVATE omaview_core Qt6::Test)
+target_compile_definitions(ui_tests PRIVATE OMALIFT_STANDIN="$<TARGET_FILE:omalift_standin>")
+add_dependencies(ui_tests omalift_standin)
 add_test(NAME ui_tests COMMAND ui_tests)
 set_tests_properties(ui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

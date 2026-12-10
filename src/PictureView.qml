@@ -74,6 +74,41 @@ Item {
     }
     function zoomBy(factor, x, y) { zoomTo(ratio * factor, x, y) }
     function actualSize() { zoomTo(1) }
+    // A point of the view as fractions of the upright picture, back through
+    // the frame's own zoom, pan and turn, so it can't disagree with what is
+    // drawn there. Outside 0 to 1 is off the picture.
+    function pictureAt(x, y) {
+        const p = frame.mapFromItem(view, x, y)
+        return Qt.point(p.x / frame.width, p.y / frame.height)
+    }
+    // Lifts the subject at a point of the view.
+    function liftAt(x, y) {
+        if (ready)
+            lift.liftAt(pictureAt(x, y))
+    }
+    // The button: what the picture is framed round, wherever it is in it.
+    function liftFramed() {
+        if (ready)
+            lift.liftFramed()
+    }
+    // L: what's under the pointer, or, with the pointer off the picture (the
+    // margin beside it, or outside the window), as the button does.
+    function liftUnderPointer() {
+        if (mouseHover.hovered) {
+            const p = mouseHover.point.position, at = pictureAt(p.x, p.y)
+            if (at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1) {
+                liftAt(p.x, p.y)
+                return
+            }
+        }
+        liftFramed()
+    }
+    // The controls step aside while something is being lifted or is lifted,
+    // so the picture shows clean: from the moment it's asked for, never on a
+    // click, which is over before then.
+    readonly property bool liftClears: lift.active
+    readonly property int liftEaseMs: 230
+
     function panBy(dx, dy) {
         panX += dx
         panY += dy
@@ -82,6 +117,7 @@ Item {
 
     Item {
         id: frame
+        objectName: "pictureFrame"
         width: view.naturalWidth * view.ratio
         height: view.naturalHeight * view.ratio
         x: (view.width - width) / 2 + view.panX
@@ -101,6 +137,21 @@ Item {
             id: loader
             anchors.fill: parent
             sourceComponent: view.animated ? moving : still
+        }
+        // What's lifted, in the picture's own frame, so it zooms, pans and
+        // turns with it. Made the first time something is lifted: a window
+        // that never lifts never loads it.
+        Loader {
+            id: liftLayer
+            objectName: "liftLoader"
+            anchors.fill: parent
+        }
+        Connections {
+            target: lift
+            function onStateChanged() {
+                if (lift.active && liftLayer.status === Loader.Null)
+                    liftLayer.setSource("LiftLayer.qml", { view: view })
+            }
         }
     }
 
@@ -142,6 +193,61 @@ Item {
         }
     }
 
+    // Only a mouse, touchpad or stylus says where the pointer is.
+    HoverHandler {
+        id: mouseHover
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+    }
+    // A long press lifts the subject there, and a click anywhere but on
+    // what's lifted puts it back. A drag past the threshold is a pan, never
+    // a press. A press held still for a moment starts reading the picture,
+    // so the rest of the long press is spent on it; a click or a pan stops
+    // that again. A picture only looked at is never read.
+    TapHandler {
+        id: pressing
+        acceptedModifiers: Qt.NoModifier
+        acceptedButtons: Qt.LeftButton
+        // Without omalift, or on a moving picture, a press is only what it
+        // was before there was lifting.
+        enabled: lift.liftable && view.ready && !view.animated
+        // Half a second, as the iPhone's long press, rather than the style's
+        // 800 ms: a pan moves past the drag threshold well before, and a
+        // double click is over sooner.
+        longPressThreshold: 0.5
+        property bool lifting: false
+        onPressedChanged: {
+            if (pressed) {
+                lifting = false
+                if (!lift.holds(view.pictureAt(point.position.x, point.position.y)))
+                    holding.restart()
+            } else {
+                holding.stop()
+                if (!lifting)
+                    lift.unprepare()
+            }
+        }
+        onLongPressed: {
+            if (lift.lifted && lift.holds(view.pictureAt(point.position.x, point.position.y)))
+                return
+            lifting = true
+            view.liftAt(point.position.x, point.position.y)
+        }
+        onTapped: eventPoint => {
+            if (lift.lifted && !lift.holds(view.pictureAt(eventPoint.position.x, eventPoint.position.y)))
+                view.putBack()
+        }
+    }
+    // Puts back what's lifted.
+    function putBack() { lift.drop() }
+    Timer {
+        id: holding
+        objectName: "liftHolding"
+        interval: 150
+        // Where it's held: a picture already read lifts it now, so the lift
+        // is ready the moment the press is long enough.
+        onTriggered: lift.prepare(view.pictureAt(pressing.point.pressPosition.x, pressing.point.pressPosition.y))
+    }
+
     WheelHandler {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
@@ -158,7 +264,8 @@ Item {
     }
     DragHandler {
         target: null
-        enabled: view.pannable
+        // The press that lifted moving on doesn't pan.
+        enabled: view.pannable && !(pressing.pressed && pressing.lifting)
         cursorShape: Qt.ClosedHandCursor
         property real startX: 0
         property real startY: 0

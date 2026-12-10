@@ -14,7 +14,11 @@ namespace frames {
 QImage extract(const QString &path, double seconds, QString *error = nullptr);
 
 // Writes a PNG atomically, with the permissions a new file would have.
-bool savePng(const QImage &image, const QString &path, QString *error = nullptr);
+// `quality` is QImageWriter's: higher compresses less and writes faster.
+bool savePng(const QImage &image, const QString &path, QString *error = nullptr, int quality = -1);
+// A lifted cutout's: it is a whole photo's worth of pixels at most, and
+// zlib's default effort takes seconds over it for a file a tenth smaller.
+inline constexpr int cutoutPngQuality = 80;
 
 // Puts a PNG on the Wayland clipboard through wl-copy, which keeps serving it
 // after Omaview quits; false when wl-copy isn't there or fails.
