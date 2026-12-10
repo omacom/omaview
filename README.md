@@ -64,12 +64,13 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `[` `]` / `Backspace` | Slower or faster / normal speed |
 | `↑` `↓` / `M` | Louder or quieter, up to 150% / mute |
 | `R` | Loop, or stop looping |
-| `C` / `A` | Next subtitles, or off / next audio track |
+| `C` `Shift+C` | Next subtitles, or off |
+| `A` | Next audio track |
 | `Enter` | At the end of a file, play the next one |
 | `Ctrl+S` | Save the frame as a PNG |
 | `E` | Trim in Omacut |
 
-Click the picture to play or pause, double-click it for fullscreen, and scroll for volume. The bottom edge grows into a timeline with preview frames when the pointer comes near it.
+Click the picture to play or pause, double-click it for fullscreen, and scroll for volume. Right-click the subtitles control for every track at once, to pick one. The bottom edge grows into a timeline with preview frames when the pointer comes near it.
 
 ### Any file
 
