@@ -50,7 +50,10 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `R` `Shift+R` | Turn right or left (the file isn't changed) |
 | `Space` | Pause or play an animation |
 | `Ctrl+P` | Print, to the default printer |
-| `E` | Edit in Omasnap |
+| `E` | Edit in Omasnap (what's lifted, while something is) |
+| Long press / `L` | Lift the subject under the pointer out of the picture, onto the clipboard |
+| `Ctrl+S` | Save what's lifted, while something is |
+| `Esc` / click elsewhere | Put it back |
 
 ### Videos and music
 
@@ -106,13 +109,20 @@ Omaview speaks the language picked under Omarchy's Setup > Language, follows the
 - `cups` for printing (`lp`), optional
 - `ffmpeg`, for `ffprobe` and `ffmpeg`
 - `wl-clipboard`, so a copied frame outlives Omaview
+- [`omalift`](https://github.com/yamz8/omalift) with its model, optional, for lifting a subject out of a photo; see below
 - PipeWire with WirePlumber (`pw-dump`, `wpctl`) for volume above 100%, optional
 - `xdg-desktop-portal` and a backend, for the open and save dialogs
 - To build: `cmake`, `wayland-protocols`
 
+## Lifting a subject out of a photo
+
+Press and hold on a person, an animal or a thing in a photo for half a second, or point at it and press `L`, and it lifts away from its background with a band of light across it. The lift button (or `L` with the pointer off the picture) lifts whatever the photo is framed round. It is on the clipboard at once, and a pill beside the pointer offers **Save** and **Edit** (Edit opens it in Omasnap). A click elsewhere or `Esc` puts it back, and so does pointing away from it for a moment once the pointer has been on it. The photo itself is never changed, and moving pictures (animated GIF and WebP), and pictures that aren't files, have nothing to lift.
+
+Lifting is the work of [omalift](https://github.com/yamz8/omalift), a separate command that runs a segmentation model on the CPU; Omaview runs it as it runs `ffprobe` or `wl-copy`. Without omalift, or with an omalift that can't lift (no model), Omaview is as it was before it could lift: no button, no long press or `L`, and nothing said about it. Omaview asks omalift whether it can lift as the window starts, and again whenever the window comes to the front while the answer is no, so omalift or its model installed meanwhile needs no restart. Until something has been lifted in a window nothing is read; after that, a photo left on screen for two seconds is read in the background, so a press on it is quick.
+
 ## Development
 
-`bin/build` builds into `build/`, and `bin/test` builds and runs every test offscreen: the backend against clips and pictures made at test time, the real window driven by keys, and the command line as an agent uses it. `cmake --install build --prefix ~/.local` puts Omaview in the launcher before it is packaged. `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 OMAVIEW_README_SHOTS=<dir> build/ui_tests readmeScreenshots` shoots the screenshots above, of a made-up fjord, in the real window.
+`bin/build` builds into `build/`, and `bin/test` builds and runs every test offscreen: the backend against clips and pictures made at test time, the real window driven by keys, and the command line as an agent uses it. The window's lifting tests run a stand-in for omalift (`tests/omalift_standin.cpp`), so they need no model; `QT_LOGGING_RULES=omaview.lift.debug=true` logs how long each step of a lift takes. `cmake --install build --prefix ~/.local` puts Omaview in the launcher before it is packaged. `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 OMAVIEW_README_SHOTS=<dir> build/ui_tests readmeScreenshots` shoots the screenshots above, of a made-up fjord, in the real window.
 
 ## License
 
