@@ -133,7 +133,7 @@ void PortalFilePicker::openMedia() {
     requestFile(QStringLiteral("OpenFile"), tr("Open"), options, Action::Open);
 }
 
-void PortalFilePicker::saveImage(const QUrl &suggestedUrl) {
+void PortalFilePicker::saveImage(const QUrl &suggestedUrl, const QString &title) {
     const QFileInfo target(suggestedUrl.toLocalFile());
 
     QVariantMap options;
@@ -144,7 +144,7 @@ void PortalFilePicker::saveImage(const QUrl &suggestedUrl) {
     options.insert(QStringLiteral("filters"), QVariant::fromValue(PortalFileFilters{pngFilter()}));
     options.insert(QStringLiteral("current_filter"), QVariant::fromValue(pngFilter()));
 
-    requestFile(QStringLiteral("SaveFile"), tr("Save Frame"), options, Action::Save);
+    requestFile(QStringLiteral("SaveFile"), title, options, Action::Save);
 }
 
 bool PortalFilePicker::connectToRequestPath(const QString &path) {

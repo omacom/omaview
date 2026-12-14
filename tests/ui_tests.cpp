@@ -2,6 +2,7 @@
 // ffmpeg, offscreen, and fails on any QML warning. With OMAVIEW_SHOTS set to
 // a directory, it also saves what the window looked like at each step.
 
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QMediaPlayer>
@@ -19,6 +20,7 @@
 #include "backend.h"
 #include "filepicker.h"
 #include "inhibit.h"
+#include "lift.h"
 #include "theme.h"
 #include "fixtures.h"
 #include "thumbnails.h"
@@ -54,9 +56,57 @@ class FakePicker : public FilePicker {
 public:
     using FilePicker::FilePicker;
     void openMedia() override { ++opens; }
-    void saveImage(const QUrl &url) override { suggested = url; }
+    void saveImage(const QUrl &url, const QString &dialogTitle) override {
+        suggested = url;
+        title = dialogTitle;
+    }
     int opens = 0;
     QUrl suggested;
+    QString title;
+};
+
+// Stands in for omalift (tests/omalift_standin.cpp): files in its folder
+// say how it behaves, and it logs what it was asked there.
+class StandIn {
+public:
+    explicit StandIn(const QString &folder) : m_folder(folder) {
+        QDir().mkpath(folder);
+        qputenv("OMAVIEW_TEST_LIFT", folder.toUtf8());
+    }
+    void set(const char *name, const QByteArray &contents = "1") { write(m_folder + "/" + name, contents); }
+    void unset(const char *name) { QFile::remove(m_folder + "/" + name); }
+    // The pictures it has started reading, and lifts it was asked for.
+    int reads() const { return int(lines("read ").size()); }
+    int lifts() const { return int(lines("lift ").size()); }
+    // Where the last lift was asked for: "x y", or "framed" with no point.
+    QString lastLift() const { return lines("lift ").value(lifts() - 1); }
+    // The scheduling policy the last reading ran at (5 is SCHED_IDLE).
+    int policy() const { return lines("read ").value(reads() - 1).section(' ', 1, 1).toInt(); }
+    // Readings under way: begun, not done, and their process still there.
+    int running() const {
+        const QStringList done = lines("read-done ");
+        int count = 0;
+        for (const QString &read : lines("read ")) {
+            const QString pid = read.section(' ', 0, 0);
+            if (!done.contains(pid) && QFile::exists("/proc/" + pid))
+                ++count;
+        }
+        return count;
+    }
+    bool settled() const { return running() == 0; }
+
+private:
+    // The log's lines that begin with `prefix`, without it.
+    QStringList lines(const QString &prefix) const {
+        QFile log(m_folder + "/log");
+        QStringList found;
+        if (log.open(QIODevice::ReadOnly))
+            for (const QByteArray &line : log.readAll().split('\n'))
+                if (line.startsWith(prefix.toUtf8()))
+                    found << QString::fromUtf8(line.mid(prefix.size()));
+        return found;
+    }
+    QString m_folder;
 };
 
 }  // namespace
@@ -73,13 +123,19 @@ class UiTests : public QObject {
         std::unique_ptr<Theme> theme;
         std::unique_ptr<FakePicker> picker;
         std::unique_ptr<Backend> backend;
+        std::unique_ptr<StandIn> omalift;
+        std::unique_ptr<FakePicker> liftPicker;
+        // What was started detached, as Omasnap is.
+        QList<QStringList> launched;
+        std::unique_ptr<Lift> lift;
         std::unique_ptr<IdleInhibitor> idle;
         std::unique_ptr<QQmlApplicationEngine> engine;
         QQuickWindow *window = nullptr;
         QStringList warnings;
     };
 
-    std::unique_ptr<Window> open(const QString &state) {
+    // Lifting runs the stand-in unless the options name another omalift.
+    std::unique_ptr<Window> open(const QString &state, Lift::Options lifting = {}) {
         auto w = std::make_unique<Window>();
         QDir().mkpath(state);
         w->translator = std::make_unique<Translator>(state + "/language");
@@ -91,7 +147,21 @@ class UiTests : public QObject {
         options.audio = false;
         options.picker = w->picker.get();
         options.previewDelayMs = 0;
+        options.findTool = [](const QString &name) { return "/opt/fake/" + name; };
+        Window *window = w.get();
+        options.startTool = [window](const QString &program, const QStringList &arguments) {
+            window->launched << (QStringList{program} + arguments);
+            return true;
+        };
         w->backend = std::make_unique<Backend>(options);
+        w->omalift = std::make_unique<StandIn>(state + "/omalift");
+        if (lifting.omalift == Lift::Options().omalift)
+            lifting.omalift = OMALIFT_STANDIN;
+        lifting.cacheDirectory = state + "/lift";
+        w->liftPicker = std::make_unique<FakePicker>();
+        lifting.picker = w->liftPicker.get();
+        w->lift = std::make_unique<Lift>(w->backend.get(), lifting);
+        (void)QTest::qWaitFor([&] { return !w->lift->checking(); }, 5000);
         w->idle = std::make_unique<IdleInhibitor>();
         w->engine = std::make_unique<QQmlApplicationEngine>();
         auto *warnings = &w->warnings;
@@ -102,8 +172,10 @@ class UiTests : public QObject {
         w->engine->rootContext()->setContextProperty("translator", w->translator.get());
         w->engine->rootContext()->setContextProperty("theme", w->theme.get());
         w->engine->rootContext()->setContextProperty("backend", w->backend.get());
+        w->engine->rootContext()->setContextProperty("lift", w->lift.get());
         w->engine->rootContext()->setContextProperty("idle", w->idle.get());
         w->engine->addImageProvider("thumbnail", new ThumbnailProvider);
+        w->engine->addImageProvider("lift", w->lift->imageProvider());
         w->engine->load(QUrl("qrc:/Main.qml"));
         if (w->engine->rootObjects().isEmpty())
             return w;
@@ -156,6 +228,38 @@ class UiTests : public QObject {
         painter.drawImage(0, 0, ui);
         painter.end();
         image.save(directory + "/" + name + ".png");
+    }
+
+    // A window showing a still picture, active, its controls away.
+    std::unique_ptr<Window> openPicture(const QString &name, Lift::Options lifting = {}) {
+        auto w = open(m_dir.filePath(name), lifting);
+        if (!w->window)
+            return w;
+        w->window->resize(900, 600);
+        if (!QTest::qWaitForWindowExposed(w->window))
+            return w;
+        w->window->requestActivate();
+        (void)QTest::qWaitForWindowActive(w->window);
+        const QString photo = m_dir.filePath(name + ".png");
+        QImage picture(800, 450, QImage::Format_RGB32);
+        picture.fill(QColor(70, 90, 110));
+        QPainter(&picture).fillRect(300, 120, 200, 200, QColor(220, 160, 60));
+        picture.save(photo);
+        w->backend->open({photo});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        (void)QTest::qWaitFor([&] { return view->property("ready").toBool(); }, 10000);
+        return w;
+    }
+    // A point of the picture (fractions), in the window.
+    QPoint on(Window *w, QPointF at) {
+        auto *frame = find<QQuickItem>(w, "pictureFrame");
+        return frame->mapToScene(QPointF(at.x() * frame->width(), at.y() * frame->height())).toPoint();
+    }
+    // Held until the lift starts, as a long press is, then let go.
+    void longPress(Window *w, QPointF at) {
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, on(w, at));
+        (void)QTest::qWaitFor([&] { return QLineF(w->lift->pressPoint(), at).length() < 0.01; }, 3000);
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, on(w, at));
     }
 
     template <typename T>
@@ -651,6 +755,9 @@ private slots:
         QTRY_COMPARE(w->backend->error(), QString("Its format isn't one Omaview can show."));
         QTRY_VERIFY(find<QQuickItem>(w.get(), "error")->isVisible());
         QVERIFY(!w->backend->playerReady());
+        // Nothing to lift from: no button, no key.
+        QVERIFY(w->lift->available());
+        QVERIFY(!w->lift->liftable());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
@@ -774,6 +881,465 @@ private slots:
         QTRY_VERIFY(error->isVisible());
         shot(w.get(), "6-error");
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void liftIsAbsentWithoutOmalift_data() {
+        QTest::addColumn<bool>("installed");
+        QTest::newRow("not installed") << false;
+        QTest::newRow("without its model") << true;
+    }
+    // Without omalift able to lift, a picture is as it was before there was
+    // lifting: no button or help, nothing from L or a long press, Esc as it
+    // was, and nothing loaded or run for it.
+    void liftIsAbsentWithoutOmalift() {
+        QFETCH(bool, installed);
+        const QString name = installed ? "no-model" : "no-omalift";
+        Lift::Options lifting;
+        if (installed)
+            QVERIFY(QDir().mkpath(m_dir.filePath(name + "/omalift"))
+                    && write(m_dir.filePath(name + "/omalift/check"), "The model isn't installed."));
+        else
+            lifting.omalift = m_dir.filePath("nowhere");
+        auto w = openPicture(name, lifting);
+        QVERIFY(w->window);
+        QVERIFY(!w->lift->available());
+        auto *button = findItem(w->window->contentItem(), "liftButton");
+        QVERIFY(button && !button->isVisible());
+        for (const QVariant &row : w->window->property("shortcutList").toList())
+            QVERIFY(row.toMap().value("action") != "Lift the subject out of the picture");
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.5, 0.5)));
+        QTest::qWait(800);
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.5, 0.5)));
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY(notices.isEmpty());
+        QCOMPARE(w->omalift->reads(), 0);
+        QCOMPARE(find<QQuickItem>(w.get(), "liftLoader")->property("status").toInt(), 0);
+        QVERIFY(w->window->property("overlayShown").toBool());
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QVERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // A pan, a click, or a press let go before it lifts says nothing and
+    // leaves nothing running: only a press held still starts a reading, and
+    // letting go stops it.
+    void aClickOrPanReadsNothing() {
+        auto w = openPicture("click");
+        QVERIFY(w->lift->available());
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        view->setProperty("zoom", 3.0);
+        const QPoint middle = on(w.get(), QPointF(0.5, 0.5));
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        for (int k = 1; k <= 10; ++k)
+            QTest::mouseMove(w->window, middle + QPoint(8 * k, 0));
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, middle + QPoint(80, 0));
+        QVERIFY(view->property("panX").toDouble() > 40);
+        QMetaObject::invokeMethod(view, "reset");
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.2, 0.2)));
+        QCOMPARE(w->omalift->reads(), 0);
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        // A reading that fails under a press that never lifted is nobody's
+        // business.
+        w->omalift->set("readfail");
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.8, 0.2)));
+        QTRY_COMPARE(w->omalift->reads(), 1);
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.8, 0.2)));
+        QTRY_VERIFY(w->omalift->settled());
+        w->omalift->unset("readfail");
+        // One still under way is stopped.
+        w->omalift->set("hold");
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.2, 0.8)));
+        QTRY_COMPARE(w->omalift->reads(), 2);
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.2, 0.8)));
+        QTRY_VERIFY(w->omalift->settled());
+        w->omalift->unset("hold");
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY(w->lift->readingFile().isEmpty());
+        QCOMPARE(find<QQuickItem>(w.get(), "liftLoader")->property("status").toInt(), 0);
+        QVERIFY(notices.isEmpty());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // A long press lifts what's there out of the picture, copied once as it
+    // lands; turning it or anything after copies nothing over what was
+    // copied since, until Ctrl+C asks.
+    void aLongPressLiftsAndCopiesOnce() {
+        auto w = openPicture("lift");
+        QGuiApplication::clipboard()->clear();
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        // Read while it was held, and lifted ahead of the long press.
+        QCOMPARE(w->omalift->reads(), 1);
+        QCOMPARE(w->omalift->lifts(), 1);
+        // The stand-in's disc about the press: a tenth of 800 across.
+        QCOMPARE(w->lift->cutoutSize(), QSize(80, 80));
+        QVERIFY(w->lift->cutoutRect().contains(QPointF(0.5, 0.5)));
+        QTRY_COMPARE(overlay->opacity(), 0.0);
+        QTRY_COMPARE(QGuiApplication::clipboard()->image().size(), QSize(80, 80));
+        QGuiApplication::clipboard()->setText("copied since");
+        QSignalSpy changes(QGuiApplication::clipboard(), &QClipboard::dataChanged);
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        QTest::keyClick(w->window, Qt::Key_R);
+        QCOMPARE(w->backend->rotation(), 90);
+        QVERIFY(w->lift->lifted());
+        // Copying is in order, so a copy the turn made would come first.
+        QTest::keyClick(w->window, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(notices.size(), 1);
+        QCOMPARE(notices.first().first().toString(), QString("Copied the cutout"));
+        QCOMPARE(changes.size(), 1);
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        QTRY_COMPARE(overlay->opacity(), 1.0);
+        // Read once: the next lift is from that reading, and a click off it
+        // puts it back.
+        longPress(w.get(), QPointF(0.3, 0.3));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        QCOMPARE(w->omalift->reads(), 1);
+        QCOMPARE(w->omalift->lifts(), 2);
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.9, 0.9)));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void aFailedLiftLetsGoAndSaysWhy_data() {
+        QTest::addColumn<QByteArray>("mode");
+        QTest::addColumn<QString>("said");
+        QTest::newRow("refused") << QByteArray("fail") << "Could not lift the subject: omalift reported an error";
+        QTest::newRow("crashed") << QByteArray("crash") << "Could not lift the subject: omalift crashed";
+        QTest::newRow("garbage") << QByteArray("garbage") << "Could not lift the subject: omalift gave an answer that could not be read";
+        QTest::newRow("hung") << QByteArray("hang") << "Could not lift the subject: omalift took too long";
+        QTest::newRow("nothing there") << QByteArray("background") << "Nothing to lift there.";
+    }
+    // Something lifted, a long press elsewhere that fails puts it all back
+    // and says why: nothing is left half lifted, and the next press lifts.
+    void aFailedLiftLetsGoAndSaysWhy() {
+        QFETCH(QByteArray, mode);
+        QFETCH(QString, said);
+        Lift::Options lifting;
+        lifting.liftTimeoutMs = 500;
+        auto w = openPicture("fails-" + mode, lifting);
+        longPress(w.get(), QPointF(0.3, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        w->omalift->set("mode", mode);
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        longPress(w.get(), QPointF(0.7, 0.5));
+        QTRY_COMPARE_WITH_TIMEOUT(w->lift->state(), Lift::State::Idle, 5000);
+        QCOMPARE(notices.size(), 1);
+        QCOMPARE(notices.first().first().toString(), said);
+        QVERIFY(w->lift->cutoutSize().isEmpty());
+        QTRY_COMPARE(find<QQuickItem>(w.get(), "overlay")->opacity(), 1.0);
+        w->omalift->unset("mode");
+        longPress(w.get(), QPointF(0.7, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        QVERIFY(w->lift->available());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // The reading goes with its picture, and the readings' folder with the
+    // window, which quits at once with omalift still reading. A folder left
+    // by a window that was killed goes, but nothing else in the cache, and
+    // never what a link points to.
+    void readingsGoWithThePictureAndTheWindow() {
+        const QString cache = m_dir.filePath("cleanup/lift");
+        QTemporaryDir elsewhere;
+        QVERIFY(write(elsewhere.filePath("precious"), "kept"));
+        QVERIFY(QDir().mkpath(cache + "/4194303-abcdef") && QDir().mkpath(cache + "/notes"));
+        QVERIFY(QFile::link(elsewhere.path(), cache + "/4194303-ghijkl"));
+        QVERIFY(QFile::link(elsewhere.path(), cache + "/4194303-abcdef/inside"));
+        auto w = openPicture("cleanup");
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        const QString reading = w->lift->readingFile();
+        QVERIFY(QFile::exists(reading));
+        QVERIFY(!QFileInfo::exists(cache + "/4194303-abcdef"));
+        QVERIFY(QFileInfo(cache + "/4194303-ghijkl").isSymLink());
+        QVERIFY(QFile::exists(elsewhere.filePath("precious")));
+        QVERIFY(QFileInfo::exists(cache + "/notes"));
+        const QString other = m_dir.filePath("cleanup-other.png");
+        QImage(400, 300, QImage::Format_RGB32).save(other);
+        w->backend->open({other});
+        QTRY_VERIFY(!QFile::exists(reading));
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY(view->property("ready").toBool());
+        w->omalift->set("hold");
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.5, 0.5)));
+        QTRY_COMPARE(w->omalift->reads(), 2);
+        QElapsedTimer clock;
+        clock.start();
+        StandIn omalift(m_dir.filePath("cleanup/omalift"));
+        close(w);
+        QVERIFY2(clock.elapsed() < 1000, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY(omalift.settled());
+        omalift.unset("hold");
+        const QStringList left = QDir(cache).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        QCOMPARE(left, QStringList{"notes"});
+    }
+
+    // Nothing is read ahead until something has been lifted in the window,
+    // not after a lift that found nothing; from then on, a picture left on
+    // screen a moment is read ahead at idle priority, and the first press
+    // on it lifts from that.
+    void picturesAreReadAheadOnceSomethingIsLifted() {
+        Lift::Options lifting;
+        lifting.lookAheadMs = 300;
+        auto w = openPicture("ahead", lifting);
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        const auto show = [&](const QString &name) {
+            const QString path = m_dir.filePath(name);
+            QImage picture(640, 480, QImage::Format_RGB32);
+            picture.fill(QColor(40, 120, 90));
+            picture.save(path);
+            w->backend->open({path});
+            return QTest::qWaitFor([&] { return w->backend->fileName() == name && view->property("ready").toBool(); });
+        };
+        w->omalift->set("mode", "background");
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY(!w->lift->started());
+        w->omalift->unset("mode");
+        QVERIFY(show("ahead-2.png"));
+        QTest::qWait(600);
+        QCOMPARE(w->omalift->reads(), 1);
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        QVERIFY(w->lift->started());
+        QCOMPARE(w->omalift->reads(), 2);
+        QVERIFY(show("ahead-3.png"));
+        QTRY_VERIFY(!w->lift->readingFile().isEmpty());
+        QCOMPARE(w->omalift->reads(), 3);
+        QCOMPARE(w->omalift->policy(), 5);
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Lifted);
+        QCOMPARE(w->omalift->reads(), 3);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // A press while the picture is read ahead stops that omalift and reads
+    // it again at the press's own priority; a press that comes to nothing
+    // has it read ahead again. The window quits at once all the same.
+    void aPressTakesOverTheReadingAhead() {
+        QVERIFY(QDir().mkpath(m_dir.filePath("takeover/omalift")) && write(m_dir.filePath("takeover/omalift/hold"), "1"));
+        Lift::Options lifting;
+        lifting.lookAheadMs = 0;
+        lifting.readAheadFromStart = true;
+        auto w = openPicture("takeover", lifting);
+        QTRY_COMPARE(w->omalift->reads(), 1);
+        QCOMPARE(w->omalift->policy(), 5);
+        const QPoint middle = on(w.get(), QPointF(0.5, 0.5));
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_COMPARE(w->omalift->reads(), 2);
+        QCOMPARE(w->omalift->policy(), 0);
+        QTRY_COMPARE(w->omalift->running(), 1);
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_COMPARE(w->omalift->reads(), 3);
+        QCOMPARE(w->omalift->policy(), 5);
+        QTRY_COMPARE(w->omalift->running(), 1);
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        StandIn omalift(m_dir.filePath("takeover/omalift"));
+        QElapsedTimer clock;
+        clock.start();
+        close(w);
+        QVERIFY2(clock.elapsed() < 1000, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY(omalift.settled());
+        omalift.unset("hold");
+    }
+
+    // The light runs across what's lifted, and it rises under the press
+    // that holds it; let go, it rests, the picture dimmed behind it, with
+    // the light going round its edge; a click elsewhere fades it all back.
+    void theLightRunsAndTheSubjectRests() {
+        auto w = openPicture("light");
+        const QPoint middle = on(w.get(), QPointF(0.5, 0.5));
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_VERIFY(w->lift->active());
+        auto *layer = find<QQuickItem>(w.get(), "liftLayer");
+        auto *light = find<QQuickItem>(w.get(), "liftLight");
+        auto *cutout = find<QQuickItem>(w.get(), "liftCutout");
+        QTRY_VERIFY(light->property("sweeping").toBool());
+        QTRY_VERIFY(layer->property("settled").toBool());
+        QTRY_VERIFY(cutout->property("rise").toDouble() > 1.01);
+        QVERIFY(!layer->property("resting").toBool());
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_VERIFY(layer->property("resting").toBool());
+        QTRY_COMPARE(cutout->property("rise").toDouble(), 1.0);
+        QTRY_COMPARE(find<QQuickItem>(w.get(), "liftDim")->opacity(), layer->property("dimLevel").toDouble());
+        QTRY_VERIFY(find<QQuickItem>(w.get(), "liftOrbit")->isVisible());
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.1, 0.9)));
+        QVERIFY(layer->property("releasing").toBool());
+        QVERIFY(w->lift->lifted());
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        QTRY_VERIFY(!find<QQuickItem>(w.get(), "liftDim")->isVisible());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // At rest, a pill beside the press saves what's lifted through a dialog
+    // of its own, titled for it, or opens it in Omasnap and puts it back.
+    void thePillSavesAndEdits() {
+        auto w = openPicture("pill");
+        longPress(w.get(), QPointF(0.3, 0.4));
+        auto *pill = findItem(w->window->contentItem(), "liftPill");
+        QTRY_VERIFY(pill && pill->opacity() == 1.0);
+        // Turned, what's lifted moves, and the pill goes with it.
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        const auto byTheMiddle = [&] {
+            const QRectF b = view->property("liftedBounds").toRectF();
+            const QPointF at = pill->mapToItem(view, QPointF(0, 0));
+            return qAbs(at.x() - (b.center().x() + 14)) < 1 && qAbs(at.y() - (b.center().y() + 22)) < 1;
+        };
+        const QPointF before = pill->position();
+        QTest::keyClick(w->window, Qt::Key_R);
+        QTRY_VERIFY(pill->position() != before);
+        QTRY_VERIFY(byTheMiddle());
+        QTest::keyClick(w->window, Qt::Key_R, Qt::ShiftModifier);
+        QTRY_VERIFY(byTheMiddle());
+        auto *save = findItem(pill, "liftSave");
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
+        QVERIFY(w->lift->saving());
+        QCOMPARE(w->liftPicker->title, QString("Save Subject"));
+        QCOMPARE(w->liftPicker->suggested.fileName(), QString("pill-cutout.png"));
+        QVERIFY(w->picker->suggested.isEmpty());
+        // The window's own dialog answering writes no cutout.
+        const QString saved = m_dir.filePath("pill-saved.png");
+        emit w->picker->saveSelected(QUrl::fromLocalFile(saved));
+        QVERIFY(w->lift->saving());
+        emit w->liftPicker->saveSelected(QUrl::fromLocalFile(saved));
+        QVERIFY(!w->lift->saving());
+        QTRY_VERIFY(QFile::exists(saved));
+        const QImage cutout(saved);
+        QCOMPARE(cutout.size(), QSize(80, 80));
+        QCOMPARE(qAlpha(cutout.pixel(0, 0)), 0);
+        QCOMPARE(qAlpha(cutout.pixel(40, 40)), 255);
+        QVERIFY(w->lift->lifted());
+        // A dialog that can't be shown says so, as the window's own does.
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        const auto said = [&](const QString &text) {
+            for (const auto &notice : notices)
+                if (notice.first().toString() == text)
+                    return true;
+            return false;
+        };
+        w->lift->save();
+        emit w->liftPicker->failed("No dialog to ask with.");
+        QVERIFY(!w->lift->saving());
+        QVERIFY(said("No dialog to ask with."));
+        auto *edit = findItem(pill, "liftEdit");
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          edit->mapToScene(QPointF(edit->width() / 2, edit->height() / 2)).toPoint());
+        QTRY_COMPARE(w->launched.size(), 1);
+        QCOMPARE(w->launched.first().first(), QString("/opt/fake/omasnap"));
+        const QString file = w->launched.first().value(1);
+        QVERIFY(file.startsWith(m_dir.filePath("pill/lift/kept/")));
+        QCOMPARE(QImage(file).size(), QSize(80, 80));
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        // The dialog is no part of the window: what Save was pressed on is
+        // written even when it was put back before the dialog answered.
+        w->lift->liftAt(QPointF(0.5, 0.5));
+        QTRY_VERIFY(w->lift->lifted());
+        w->lift->save();
+        w->lift->drop();
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        const QString later = m_dir.filePath("pill-later.png");
+        emit w->liftPicker->saveSelected(QUrl::fromLocalFile(later));
+        QTRY_VERIFY(QFile::exists(later));
+        QCOMPARE(QImage(later).size(), QSize(80, 80));
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // Lifted by the button, with the pointer away, it stays until the
+    // pointer has come near it once; then away from it and the pill for the
+    // delay, it lets go by itself.
+    void itLetsGoOnlyOnceThePointerHasBeenNear() {
+        auto w = openPicture("letgo");
+        auto *button = findItem(w->window->contentItem(), "liftButton");
+        QVERIFY(button && button->isVisible());
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY(view->property("liftSettled").toBool());
+        const QPoint away(w->window->width() - 10, w->window->height() / 2);
+        QTest::mouseMove(w->window, away);
+        QTest::qWait(view->property("letGoDelay").toInt() + 800);
+        QVERIFY(w->lift->lifted());
+        QTest::mouseMove(w->window, on(w.get(), QPointF(0.5, 0.5)));
+        QTRY_VERIFY(view->property("pointerNear").toBool());
+        QElapsedTimer clock;
+        clock.start();
+        QTest::mouseMove(w->window, away);
+        QTRY_COMPARE_WITH_TIMEOUT(w->lift->state(), Lift::State::Idle, 4000);
+        QVERIFY(clock.elapsed() >= view->property("letGoDelay").toInt());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // With no pointer on the picture (the margin beside it), L lifts what
+    // the picture is framed round, as the button does: omalift with no
+    // point. With the pointer on it, L lifts there, and a second L elsewhere
+    // keeps the pill by the pointer. The grid opening puts it back.
+    void lAndTheButtonLiftWhatThePictureIsFramedRound() {
+        auto w = openPicture("framed");
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QVERIFY(on(w.get(), QPointF(0.5, 0)).y() > 8);
+        QTest::mouseMove(w->window, QPoint(450, 8));
+        QTest::keyClick(w->window, Qt::Key_L);
+        QTRY_VERIFY(w->lift->lifted());
+        QCOMPARE(w->omalift->lastLift(), QString("framed"));
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+
+        auto *button = findItem(w->window->contentItem(), "liftButton");
+        QTRY_VERIFY(button->isVisible() && button->opacity() == 1.0);
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        QTRY_VERIFY(w->lift->lifted());
+        QCOMPARE(w->omalift->lifts(), 2);
+        QCOMPARE(w->omalift->lastLift(), QString("framed"));
+
+        const QPoint first = on(w.get(), QPointF(0.3, 0.4)), second = on(w.get(), QPointF(0.7, 0.6));
+        QTest::mouseMove(w->window, first);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QTRY_VERIFY(view->property("liftSettled").toBool() && w->omalift->lifts() == 3);
+        QTest::mouseMove(w->window, second);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QTRY_VERIFY(view->property("liftSettled").toBool() && w->omalift->lifts() == 4);
+        QCOMPARE(view->property("liftAnchor").toPointF(), QPointF(view->mapFromScene(second)));
+
+        QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier);
+        QTRY_VERIFY(w->window->property("gridShown").toBool());
+        // At once, not by letting go once the pointer is away from it.
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    // With nowhere to keep the reading, a lift says where it couldn't
+    // write, and the next one tries again.
+    void aCacheItCannotWriteToIsSaidAndTriedAgain() {
+        auto w = openPicture("nofolder");
+        const QString cache = m_dir.filePath("nofolder/lift");
+        QVERIFY(!QFileInfo::exists(cache));
+        write(cache, "not a folder");
+        QSignalSpy notices(w->lift.get(), &Lift::notice);
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_COMPARE(notices.size(), 1);
+        QCOMPARE(notices.first().first().toString(), "Could not lift the subject: could not write to " + cache);
+        QTRY_COMPARE(w->lift->state(), Lift::State::Idle);
+        QVERIFY(QFile::remove(cache));
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QTRY_VERIFY(w->lift->lifted());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join(QLatin1Char(10))));
         close(w);
     }
 };

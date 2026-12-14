@@ -13,7 +13,8 @@ public:
     virtual ~FilePicker() = default;
 
     virtual void openMedia() = 0;
-    virtual void saveImage(const QUrl &suggestedUrl) = 0;
+    // A PNG, the dialog titled for what's saved.
+    virtual void saveImage(const QUrl &suggestedUrl, const QString &title) = 0;
 
 signals:
     void openSelected(const QList<QUrl> &urls);

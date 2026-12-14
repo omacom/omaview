@@ -35,4 +35,4 @@ omaview open a.mkv b.jpg        # several files are the playlist, in that order
 
 This opens a window on the user's desktop; only do it when they asked to see something.
 
-Anything else — converting, resizing, cutting, extracting audio, changing containers — is ffmpeg's job (or ImageMagick's for pictures); use them directly. Cutting a clip by hand is Omacut's (`omacut file`), drawing on a picture Omasnap's (`omasnap file`).
+Anything else — converting, resizing, cutting, extracting audio, changing containers — is ffmpeg's job (or ImageMagick's for pictures); use them directly. Cutting a clip by hand is Omacut's (`omacut file`), drawing on a picture Omasnap's (`omasnap file`), and cutting a person, animal or thing out of a photo onto transparency omalift's (`omalift photo.jpg --at X,Y -o out.png`, where it's installed).

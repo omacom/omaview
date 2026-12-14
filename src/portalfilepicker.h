@@ -16,7 +16,7 @@ public:
     ~PortalFilePicker() override;
 
     void openMedia() override;
-    void saveImage(const QUrl &suggestedUrl) override;
+    void saveImage(const QUrl &suggestedUrl, const QString &title) override;
 
 private slots:
     void handleResponse(uint response, const QVariantMap &results);

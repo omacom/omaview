@@ -19,6 +19,7 @@
 #include "backend.h"
 #include "cli.h"
 #include "inhibit.h"
+#include "lift.h"
 #include "mpris.h"
 #include "playlist.h"
 #include "probe.h"
@@ -62,6 +63,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&translator, &Translator::changed, &backend,
                      [&] { backend.setLanguage(translator.language()); });
     Mpris mpris(&backend);
+    Lift lift(&backend);
     IdleInhibitor idle;
 
     QQmlApplicationEngine engine;
@@ -69,6 +71,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("lift", &lift);
     engine.rootContext()->setContextProperty("idle", &idle);
     // `omaview open a.mkv` and `omaview a.mkv`, which launchers use, alike.
     QStringList files = app.arguments().mid(1);
@@ -85,6 +88,7 @@ int main(int argc, char *argv[]) {
     // A folder opens on its grid, at the size of its tiles, once it's listed.
     engine.setInitialProperties({{"opening", !files.isEmpty()}, {"holding", picture || measure || folder}});
     engine.addImageProvider("thumbnail", new ThumbnailProvider);
+    engine.addImageProvider("lift", lift.imageProvider());
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
