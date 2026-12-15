@@ -36,6 +36,7 @@ private:
     void closePendingRequest();
 
     QString m_pendingPath;
+    QString m_pendingOwner;
     Action m_pendingAction = Action::None;
     // Bumped per request, so a late reply for a replaced request is ignored.
     int m_pendingGeneration = 0;

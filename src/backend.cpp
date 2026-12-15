@@ -91,14 +91,22 @@ Backend::Backend(const Options &options, QObject *parent)
         m_ownPicker = std::make_unique<PortalFilePicker>();
         m_picker = m_ownPicker.get();
     }
-    connect(m_picker, &FilePicker::openSelected, this, &Backend::openUrls);
+    connect(m_picker, &FilePicker::openSelected, this, [this](const QList<QUrl> &urls) {
+        setFileDialogPending(false);
+        openUrls(urls);
+    });
     // A frame held for a dialog that went away without saving is let go.
     connect(m_picker, &FilePicker::failed, this, [this](const QString &message) {
+        setFileDialogPending(false);
         m_pendingFrame = QVideoFrame();
         emit notice(message);
     });
-    connect(m_picker, &FilePicker::cancelled, this, [this] { m_pendingFrame = QVideoFrame(); });
+    connect(m_picker, &FilePicker::cancelled, this, [this] {
+        setFileDialogPending(false);
+        m_pendingFrame = QVideoFrame();
+    });
     connect(m_picker, &FilePicker::saveSelected, this, [this](const QUrl &url) {
+        setFileDialogPending(false);
         QVideoFrame frame = m_pendingFrame;
         m_pendingFrame = QVideoFrame();
         if (!frame.isValid())
@@ -508,7 +516,15 @@ void Backend::openUrls(const QList<QUrl> &urls) {
 }
 
 void Backend::openDialog() {
+    setFileDialogPending(true);
     m_picker->openMedia();
+}
+
+void Backend::setFileDialogPending(bool pending) {
+    if (m_fileDialogPending == pending)
+        return;
+    m_fileDialogPending = pending;
+    emit fileDialogPendingChanged();
 }
 
 // What the last file left behind, cleared before the next one, whatever it
@@ -1493,6 +1509,7 @@ void Backend::saveFrame() {
         folder = QDir::homePath();
     const QString base = m_source.isLocalFile() ? QFileInfo(m_source.toLocalFile()).completeBaseName() : "omaview";
     const QString name = QString("%1-%2.png").arg(base, clock(m_position).replace(':', '-'));
+    setFileDialogPending(true);
     m_picker->saveImage(QUrl::fromLocalFile(folder + "/" + name));
 }
 
