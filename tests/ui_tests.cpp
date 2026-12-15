@@ -17,8 +17,10 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "colorsurface.h"
 #include "filepicker.h"
 #include "inhibit.h"
+#include "pictureprovider.h"
 #include "theme.h"
 #include "fixtures.h"
 #include "thumbnails.h"
@@ -74,6 +76,7 @@ class UiTests : public QObject {
         std::unique_ptr<FakePicker> picker;
         std::unique_ptr<Backend> backend;
         std::unique_ptr<IdleInhibitor> idle;
+        std::unique_ptr<ColorSurface> colorSurface;
         std::unique_ptr<QQmlApplicationEngine> engine;
         QQuickWindow *window = nullptr;
         QStringList warnings;
@@ -93,6 +96,9 @@ class UiTests : public QObject {
         options.previewDelayMs = 0;
         w->backend = std::make_unique<Backend>(options);
         w->idle = std::make_unique<IdleInhibitor>();
+        w->colorSurface = std::make_unique<ColorSurface>();
+        connect(w->colorSurface.get(), &ColorSurface::wideGamutChanged, w->theme.get(),
+                [theme = w->theme.get(), cs = w->colorSurface.get()] { theme->setColorSpace(cs->activeColorSpace()); });
         w->engine = std::make_unique<QQmlApplicationEngine>();
         auto *warnings = &w->warnings;
         connect(w->engine.get(), &QQmlEngine::warnings, this, [warnings](const QList<QQmlError> &errors) {
@@ -103,12 +109,15 @@ class UiTests : public QObject {
         w->engine->rootContext()->setContextProperty("theme", w->theme.get());
         w->engine->rootContext()->setContextProperty("backend", w->backend.get());
         w->engine->rootContext()->setContextProperty("idle", w->idle.get());
+        w->engine->rootContext()->setContextProperty("colorSurface", w->colorSurface.get());
+        w->engine->addImageProvider("picture", new PictureProvider(w->colorSurface.get()));
         w->engine->addImageProvider("thumbnail", new ThumbnailProvider);
         w->engine->load(QUrl("qrc:/Main.qml"));
         if (w->engine->rootObjects().isEmpty())
             return w;
         w->window = qobject_cast<QQuickWindow *>(w->engine->rootObjects().first());
         w->idle->setWindow(w->window);
+        w->colorSurface->setWindow(w->window);
         return w;
     }
 

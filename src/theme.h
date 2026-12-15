@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QColor>
+#include <QColorSpace>
+#include <QColorTransform>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QLocalSocket>
@@ -34,6 +36,7 @@ public:
     QVariantMap colors() const;
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
+    void setColorSpace(const QColorSpace &space);
 
     struct Palette {
         QHash<QString, QColor> colors;
@@ -45,12 +48,16 @@ signals:
     void changed();
 
 private:
+    QColor rawColor(const QString &key) const;
+    QColor mapColor(const QColor &color) const;
     QColor color(const QString &key) const;
     void reload();
     void refreshRounding();
 
     QString m_directory;
     QHash<QString, QColor> m_colors;
+    QColorSpace m_colorSpace = QColorSpace::SRgb;
+    QColorTransform m_transform;
     bool m_light = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;

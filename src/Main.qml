@@ -197,10 +197,21 @@ ApplicationWindow {
             sizeSquare()
         }
     }
+    // Raster local pictures decode through PictureProvider so embedded ICC and
+    // PNG cICP profiles convert accurately for the window's color space.
+    readonly property url displayPictureSource: {
+        const s = backend.pictureSource.toString()
+        if (s === "" || backend.vector || backend.animated || !s.startsWith("file://"))
+            return backend.pictureSource
+        const hash = s.indexOf("#")
+        const rev = hash >= 0 ? s.slice(hash + 1) : "r0"
+        const rawPath = decodeURIComponent(hash >= 0 ? s.slice(7, hash) : s.slice(7))
+        return "image://picture/" + rev + "/" + encodeURIComponent(rawPath)
+    }
     function nextPictureDecoded() {
         return backend.vector || backend.animated
-            || (backend.pictureSource.toString() !== ""
-                && nextPicture.source.toString() === backend.pictureSource.toString()
+            || (win.displayPictureSource.toString() !== ""
+                && nextPicture.source.toString() === win.displayPictureSource.toString()
                 && (nextPicture.status === Image.Ready || nextPicture.status === Image.Error))
     }
     function sizeSquare() {
@@ -245,6 +256,14 @@ ApplicationWindow {
         target: idle
         property: "active"
         value: backend.playing && backend.hasVideo
+    }
+    // The Wayland surface switches to Display P3 only while a wide-gamut
+    // picture is on screen, keeping sRGB pictures, the grid, and videos in sRGB.
+    Binding {
+        target: colorSurface
+        property: "wideGamut"
+        value: win.picture && !win.gridShown && !backend.vector && !backend.animated
+               && colorSurface.catalogRevision >= 0 && colorSurface.isWideGamut(pictureView.source)
     }
 
     Connections {
@@ -494,7 +513,7 @@ ApplicationWindow {
             visible: false
             asynchronous: true
             autoTransform: true
-            source: win.picture && !backend.vector && !backend.animated ? backend.pictureSource : ""
+            source: win.picture && !backend.vector && !backend.animated ? win.displayPictureSource : ""
         }
         function showPicture() {
             if (!win.picture) {
@@ -503,7 +522,7 @@ ApplicationWindow {
             }
             // The window is asked for the picture's shape first.
             win.sizeToMedia()
-            const source = backend.pictureSource
+            const source = win.displayPictureSource
             if (source.toString() === "" || win.reshaping)
                 return
             if (!win.nextPictureDecoded())

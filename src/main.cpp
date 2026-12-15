@@ -18,8 +18,10 @@
 
 #include "backend.h"
 #include "cli.h"
+#include "colorsurface.h"
 #include "inhibit.h"
 #include "mpris.h"
+#include "pictureprovider.h"
 #include "playlist.h"
 #include "probe.h"
 #include "thumbnails.h"
@@ -63,6 +65,9 @@ int main(int argc, char *argv[]) {
                      [&] { backend.setLanguage(translator.language()); });
     Mpris mpris(&backend);
     IdleInhibitor idle;
+    ColorSurface colorSurface;
+    QObject::connect(&colorSurface, &ColorSurface::wideGamutChanged, &theme,
+                     [&] { theme.setColorSpace(colorSurface.activeColorSpace()); });
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -70,6 +75,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("idle", &idle);
+    engine.rootContext()->setContextProperty("colorSurface", &colorSurface);
     // `omaview open a.mkv` and `omaview a.mkv`, which launchers use, alike.
     QStringList files = app.arguments().mid(1);
     if (!files.isEmpty() && files.first() == "open")
@@ -84,6 +90,7 @@ int main(int argc, char *argv[]) {
     const bool measure = !picture && !folder && firstUrl.isLocalFile();
     // A folder opens on its grid, at the size of its tiles, once it's listed.
     engine.setInitialProperties({{"opening", !files.isEmpty()}, {"holding", picture || measure || folder}});
+    engine.addImageProvider("picture", new PictureProvider(&colorSurface));
     engine.addImageProvider("thumbnail", new ThumbnailProvider);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
@@ -91,6 +98,7 @@ int main(int argc, char *argv[]) {
 
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     idle.setWindow(window);
+    colorSurface.setWindow(window);
     // The player's frames share the window's GPU context, set on the render
     // thread as the scene graph starts and stops.
     QObject::connect(window, &QQuickWindow::sceneGraphInitialized, window,

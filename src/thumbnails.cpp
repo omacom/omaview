@@ -1,11 +1,13 @@
 #include "thumbnails.h"
 
+#include <QColorSpace>
 #include <QImageReader>
 #include <QRunnable>
 #include <QThread>
 #include <QUrl>
 
 #include "frames.h"
+#include "picture.h"
 #include "playlist.h"
 
 namespace {
@@ -34,7 +36,9 @@ QImage picture(const QString &path, const QSize &requested) {
             reader.setScaledSize(QSize(std::max(1, qRound(size.width() * scale)),
                                        std::max(1, qRound(size.height() * scale))));
     }
-    return reader.read();
+    // Grid tiles share an sRGB surface with video posters, so wide-gamut
+    // thumbnails convert to sRGB here.
+    return picture::toDisplayColorSpace(reader.read(), path, QColorSpace::SRgb);
 }
 
 class Response : public QQuickImageResponse, public QRunnable {

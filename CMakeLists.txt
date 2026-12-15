@@ -29,11 +29,26 @@ add_custom_command(OUTPUT ${idle_header}
 add_custom_command(OUTPUT ${idle_code}
   COMMAND ${WAYLAND_SCANNER} private-code ${idle_xml} ${idle_code} DEPENDS ${idle_xml})
 
+set(color_xml ${WAYLAND_PROTOCOLS_DIR}/staging/color-management/color-management-v1.xml)
+set(color_sources)
+if(EXISTS "${color_xml}")
+  set(color_header ${CMAKE_BINARY_DIR}/color-management-v1-client-protocol.h)
+  set(color_code ${CMAKE_BINARY_DIR}/color-management-v1-protocol.c)
+  add_custom_command(OUTPUT ${color_header}
+    COMMAND ${WAYLAND_SCANNER} client-header ${color_xml} ${color_header} DEPENDS ${color_xml})
+  add_custom_command(OUTPUT ${color_code}
+    COMMAND ${WAYLAND_SCANNER} private-code ${color_xml} ${color_code} DEPENDS ${color_xml})
+  set(color_sources ${color_header} ${color_code})
+endif()
+
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
 file(GLOB omaview_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM omaview_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
-add_library(omaview_core STATIC ${omaview_sources} ${idle_header} ${idle_code})
+add_library(omaview_core STATIC ${omaview_sources} ${idle_header} ${idle_code} ${color_sources})
+if(color_sources)
+  target_compile_definitions(omaview_core PUBLIC OMAVIEW_HAVE_WAYLAND_COLOR_MANAGEMENT=1)
+endif()
 target_include_directories(omaview_core PUBLIC src ${CMAKE_BINARY_DIR})
 target_link_libraries(omaview_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2

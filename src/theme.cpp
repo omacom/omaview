@@ -166,24 +166,45 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     return palette;
 }
 
-QColor Theme::color(const QString &key) const {
+void Theme::setColorSpace(const QColorSpace &space) {
+    const QColorSpace target = space.isValid() ? space : QColorSpace(QColorSpace::SRgb);
+    if (m_colorSpace == target)
+        return;
+    m_colorSpace = target;
+    m_transform = (target == QColorSpace::SRgb)
+                      ? QColorTransform()
+                      : QColorSpace(QColorSpace::SRgb).transformationToColorSpace(target);
+    emit changed();
+}
+
+QColor Theme::rawColor(const QString &key) const {
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
     return fallbackColors().value(key, fallbackColors().value("foreground"));
 }
 
+QColor Theme::mapColor(const QColor &c) const {
+    if (m_transform.isIdentity() || !c.isValid())
+        return c;
+    return m_transform.map(c);
+}
+
+QColor Theme::color(const QString &key) const {
+    return mapColor(rawColor(key));
+}
+
 QVariantMap Theme::colors() const {
     QVariantMap colors;
     for (auto it = fallbackColors().begin(); it != fallbackColors().end(); ++it)
-        colors.insert(it.key(), it.value());
+        colors.insert(it.key(), mapColor(it.value()));
     for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
-        colors.insert(it.key(), it.value());
+        colors.insert(it.key(), mapColor(it.value()));
     return colors;
 }
 
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QColor Theme::accentForeground() const {
-    return luminance(accent()) > .179 ? QColor("black") : QColor("white");
+    return luminance(rawColor("accent")) > .179 ? QColor("black") : QColor("white");
 }
 
 void Theme::reload() {
