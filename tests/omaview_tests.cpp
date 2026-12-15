@@ -19,8 +19,10 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QVideoSink>
 #include <QtTest>
 
 #include "backend.h"
@@ -297,6 +299,10 @@ private slots:
         const auto escaped = subtitles::parseWebVtt("WEBVTT\n\n00:00.000 --> 00:01.000\n&amp;lt;b&amp;gt;\n");
         QCOMPARE(escaped.size(), 1);
         QCOMPARE(escaped.first().text, QString("&lt;b&gt;"));
+        // Literal angle brackets outside markup survive WebVTT parsing too.
+        const auto math = subtitles::parseWebVtt("WEBVTT\n\n00:00.000 --> 00:01.000\n1 < 2 > 0 and 2 < 3 <i>yes</i>\n");
+        QCOMPARE(math.size(), 1);
+        QCOMPARE(math.first().text, QString("1 < 2 > 0 and 2 < 3 yes"));
         QCOMPARE(subtitles::at(cues, 999), QString());
         QCOMPARE(subtitles::at(cues, 1500), QString("Hello & welcome\nsecond line"));
         QCOMPARE(subtitles::at(cues, 3700), QString("Top\nOverlap"));
@@ -311,6 +317,28 @@ private slots:
         QCOMPARE(many.size(), 21);
         QCOMPARE(subtitles::at(many, 45000), QString("Narrator"));
         QCOMPARE(subtitles::at(many, 12200), QString("Narrator\nShort 2"));
+    }
+
+    void plainTextStripsMarkup() {
+        QCOMPARE(subtitles::plain(QString()), QString());
+        QCOMPARE(subtitles::plain("{\\an8}"), QString());
+        QCOMPARE(subtitles::plain("<i>Some line</i>"), QString("Some line"));
+        QCOMPARE(subtitles::plain("<b>Bold</b> and <font color=\"#ff0000\">red</font>"), QString("Bold and red"));
+        QCOMPARE(subtitles::plain("<c.yellow>Yellow</c> <v Speaker>Hi</v> <00:01:23.456>now"), QString("Yellow Hi now"));
+        // Qt's FFmpeg backend delivers SRT/ASS styling as ASS override blocks.
+        QCOMPARE(subtitles::plain("{\\i1}Some italic line{\\i0}\n{\\b1}bold{\\b0} and {\\c&HFF&}red{\\c}"),
+                 QString("Some italic line\nbold and red"));
+        QCOMPARE(subtitles::plain("{\\i1}Line 1\nLine 2{\\i0}"), QString("Line 1\nLine 2"));
+        QCOMPARE(subtitles::plain("<i>First</i>\r\n<i>Second</i>\rThird"), QString("First\nSecond\nThird"));
+        QCOMPARE(subtitles::plain("{\\an8}\nTop line"), QString("Top line"));
+        // Literal angle brackets, braces, and entities stay intact without double-unescaping.
+        QCOMPARE(subtitles::plain("1 < 2 > 0"), QString("1 < 2 > 0"));
+        QCOMPARE(subtitles::plain("2 < 3 <i>yes</i>"), QString("2 < 3 yes"));
+        QCOMPARE(subtitles::plain("<3 and <>"), QString("<3 and <>"));
+        QCOMPARE(subtitles::plain("{not a tag} {literal {\\i1}italic{\\i0}}"), QString("{not a tag} {literal italic}"));
+        QCOMPARE(subtitles::plain("&lt;b&gt;literal&lt;/b&gt; &amp; &amp;lt;b&amp;gt;"),
+                 QString("<b>literal</b> & &lt;b&gt;"));
+        QCOMPARE(subtitles::plain("A&nbsp;B"), QString("A") + QChar(0xa0) + "B");
     }
 
     void sidecarsAreFoundBesideTheVideo() {
@@ -783,6 +811,39 @@ private slots:
         QTRY_COMPARE(english.audioLabel(), probe::languageName("en") + " · stereo");
         QCOMPARE(english.subtitleLabel(), QString());
         english.close();
+    }
+
+    void embeddedSubtitleFallbackStripsMarkup() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Keep Qt's embedded fallback active by making cue extraction fail.
+        const QString fakeFfmpeg = dir.filePath("ffmpeg");
+        QVERIFY(write(fakeFfmpeg, "#!/bin/sh\n: > \"${0%/*}/ffmpeg-called\"\nexit 1\n"));
+        QVERIFY(QFile::setPermissions(fakeFfmpeg, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray path = qgetenv("PATH");
+        const auto restorePath = qScopeGuard([&] { qputenv("PATH", path); });
+        QVERIFY(qputenv("PATH", dir.path().toUtf8() + ":" + path));
+
+        Backend::Options options;
+        options.positionsPath = dir.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.setLanguage("da");
+        backend.open({m_clip});
+        QTRY_COMPARE(backend.subtitleLabel(), probe::languageName("da"));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(dir.filePath("ffmpeg-called")), 10000);
+        backend.pause();
+        auto *sink = backend.findChild<QVideoSink *>();
+        QVERIFY(sink);
+        // Exercise the real sink signal without waiting on decoded cue timing.
+        sink->setSubtitleText("{\\i1}Italic{\\i0}\n<b>bold</b> &amp; 1 < 2 > 0");
+        QCOMPARE(backend.subtitleText(), QString("Italic\nbold & 1 < 2 > 0"));
+        sink->setSubtitleText("{\\an8}&lt;literal&gt; &amp;lt;escaped&amp;gt;\nSecond line");
+        QCOMPARE(backend.subtitleText(), QString("<literal> &lt;escaped&gt;\nSecond line"));
+        sink->setSubtitleText({});
+        QVERIFY(backend.subtitleText().isEmpty());
+        backend.close();
     }
 
     void resumesWhereItWasLeft() {
