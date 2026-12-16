@@ -655,6 +655,83 @@ private slots:
         close(w);
     }
 
+    void overlayFadesHugTheControls() {
+        const QString dir = m_dir.filePath("fades");
+        QVERIFY(QDir().mkpath(dir));
+        QImage portrait(520, 860, QImage::Format_RGB32);
+        portrait.fill(Qt::white);
+        const QString portraitPath = dir + "/portrait.png";
+        QVERIFY(portrait.save(portraitPath));
+
+        auto w = open(m_dir.filePath("fades-state"));
+        QVERIFY(w->window);
+        w->window->resize(520, 860);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+
+        w->backend->open({portraitPath});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        auto *loader = find<QQuickItem>(w.get(), "overlay");
+        QQuickItem *overlay = nullptr;
+        QTRY_VERIFY((overlay = loader->property("item").value<QQuickItem *>()) != nullptr);
+        auto *topFade = findItem(overlay, "topFade");
+        auto *bottomFade = findItem(overlay, "bottomFade");
+        auto *topControls = findItem(overlay, "topControls");
+        auto *bottomControls = findItem(overlay, "bottomControls");
+        QVERIFY(topFade && bottomFade && topControls && bottomControls);
+
+        // Portrait narrow window: fades cover the picture controls tightly.
+        w->window->resize(520, 860);
+        QTRY_COMPARE(overlay->size(), QSizeF(520, 860));
+        QTRY_VERIFY(topControls->height() > 0 && bottomControls->height() > 0);
+        const qreal pictureBottomControlsHeight = bottomControls->height();
+        const qreal pictureTopFadeHeight = topFade->height();
+        const qreal pictureBottomFadeHeight = bottomFade->height();
+        const qreal topSpan = topControls->y() + topControls->height();
+        const qreal pictureBottomSpan = overlay->height() - bottomControls->y();
+        QVERIFY(topFade->height() > topSpan);
+        QVERIFY(topFade->height() <= topSpan + 30);
+        QVERIFY(bottomFade->height() > pictureBottomSpan);
+        QVERIFY(bottomFade->height() <= pictureBottomSpan + 30);
+        QVERIFY(topFade->y() + topFade->height() <= bottomFade->y());
+        QVERIFY(topFade->height() + bottomFade->height() < overlay->height() * 0.25);
+
+        // Larger window keeps the same tight fade heights rather than expanding.
+        w->window->resize(1280, 800);
+        QTRY_COMPARE(overlay->size(), QSizeF(1280, 800));
+        QCOMPARE(topFade->height(), pictureTopFadeHeight);
+        QCOMPARE(bottomFade->height(), pictureBottomFadeHeight);
+
+        // Minimum-height window keeps top and bottom fades clear of each other.
+        w->window->resize(320, 200);
+        QTRY_COMPARE(overlay->size(), QSizeF(320, 200));
+        QVERIFY(topFade->height() >= topControls->y() + topControls->height());
+        QVERIFY(bottomFade->y() <= bottomControls->y());
+        QVERIFY(topFade->y() + topFade->height() <= bottomFade->y());
+
+        // Media transport (timeline + playback row) gets a taller bottom fade that still hugs it.
+        w->window->resize(1024, 576);
+        QTRY_COMPARE(overlay->size(), QSizeF(1024, 576));
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(!w->backend->isPicture() && bottomControls->height() > pictureBottomControlsHeight, 10000);
+        QCOMPARE(overlay->size(), QSizeF(1024, 576));
+        const qreal mediaBottomSpan = overlay->height() - bottomControls->y();
+        QVERIFY(bottomFade->height() > pictureBottomFadeHeight);
+        QVERIFY(bottomFade->height() > mediaBottomSpan);
+        QVERIFY(bottomFade->height() <= mediaBottomSpan + 30);
+        QVERIFY(topFade->y() + topFade->height() <= bottomFade->y());
+
+        // Even at minimum height with media transport, fades trim their tails instead of overlapping.
+        w->window->resize(320, 200);
+        QTRY_COMPARE(overlay->size(), QSizeF(320, 200));
+        QVERIFY(topFade->height() >= topControls->y() + topControls->height());
+        QVERIFY(bottomFade->y() <= bottomControls->y());
+        QVERIFY(topFade->y() + topFade->height() <= bottomFade->y());
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     // With OMAVIEW_README_SHOTS set to a directory, shoots the README's
     // pictures in the real window: a made-up fjord, at a time of day each,
     // with a camera's EXIF, and two films made from it. Run it with
