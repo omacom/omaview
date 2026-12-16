@@ -4,7 +4,7 @@ Omarchy's picture viewer and media player, listed in the launcher as Media Viewe
 
 ![A photo, with its controls](screenshots/picture.jpg)
 
-Ctrl+M, or opening a folder, shows everything in it as a grid. Pictures fill in as they decode, and the video under the pointer flips through frames from across the whole of it, silently, so you can tell one clip from the next before opening any.
+Ctrl+M, or opening a folder, shows everything in it as a grid. A floating month/year fades in at the top right as you scroll and out again after two seconds (from each picture's EXIF date when it has one, cached under `~/.cache/omaview/taken.json`), and a thin scrollbar floats over the tiles while you scroll. The wheel and touchpad coast to a stop instead of stepping tile-by-tile. Pictures fill in as they decode, with small JPEGs kept under `~/.cache/omaview/thumbs` (outside Syncthing) so the next scroll through the same folder is fast, and the video under the pointer flips through frames from across the whole of it, silently, so you can tell one clip from the next before opening any.
 
 ![The folder as a grid, a film previewing in its tile](screenshots/grid.jpg)
 

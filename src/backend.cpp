@@ -84,7 +84,8 @@ QString join(const QStringList &parts) {
 Backend::Backend(QObject *parent) : Backend(Options{}, parent) {}
 
 Backend::Backend(const Options &options, QObject *parent)
-    : QObject(parent), m_options(options), m_positions(options.positionsPath) {
+    : QObject(parent), m_options(options), m_positions(options.positionsPath),
+      m_taken(options.takenCachePath) {
     if (m_options.picker) {
         m_picker = m_options.picker;
     } else {
@@ -1413,6 +1414,10 @@ QString Backend::fileStamp(const QString &path) const {
     return QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch());
 }
 
+QString Backend::monthYearOf(const QString &path) {
+    return m_taken.monthYear(path);
+}
+
 bool Backend::go(int index) {
     if (index < 0 || index >= m_playlist.size() || index == m_index)
         return false;
@@ -1665,6 +1670,7 @@ void Backend::writePreferences() {
 
 void Backend::flush() {
     writePreferences();
+    m_taken.flush();
     m_writer.waitForDone();
 }
 
