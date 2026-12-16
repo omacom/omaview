@@ -1,10 +1,13 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Window
 
 // Ctrl+M: every file in the folder as a tile, the one shown picked. The
 // pick follows the pointer as it moves, and the arrows while they're used;
 // Enter or a click opens it, Esc goes back. A picked video flips through ten
-// frames from across it, as a silent preview of the whole thing.
+// frames from across it, as a silent preview of the whole thing. As you scroll,
+// a floating month/year fades in at the top right and out again after a short
+// pause, and a scrollbar floats over the tiles while you scroll.
 FocusScope {
     id: grid
     objectName: "grid"
@@ -34,6 +37,8 @@ FocusScope {
         objectName: "gridView"
         anchors.fill: parent
         anchors.margins: gap
+        // No right gutter: tiles run to the window edge so the floating
+        // scrollbar can sit on the photos instead of in empty black.
         anchors.rightMargin: 0
         focus: true
         clip: true
@@ -48,11 +53,35 @@ FocusScope {
         // A pick made with the keys scrolls into view; one made with the
         // pointer is already there.
         property bool byKeys: false
+        // Month/year of the tiles under the top of the view (Photos-style).
+        property string timelineLabel: ""
+        function refreshTimeline() {
+            if (count <= 0) {
+                timelineLabel = ""
+                timeline.hide()
+                return
+            }
+            // First tile whose top is at or below the top of the viewport.
+            let index = indexAt(contentX + cellWidth / 2, contentY + 1)
+            if (index < 0)
+                index = indexAt(contentX + cellWidth / 2, contentY + cellHeight / 2)
+            if (index < 0)
+                index = Math.max(0, Math.min(count - 1, Math.floor(contentY / cellHeight) * columns))
+            const path = backend.playlist[index]
+            timelineLabel = path ? backend.monthYearOf(path) : ""
+            timeline.pulse()
+        }
         onCurrentIndexChanged: {
             if (byKeys)
                 positionViewAtIndex(currentIndex, GridView.Contain)
             byKeys = false
         }
+        onContentYChanged: {
+            refreshTimeline()
+            scrollBar.pulse()
+        }
+        onCountChanged: Qt.callLater(refreshTimeline)
+        onModelChanged: Qt.callLater(refreshTimeline)
         // The pointer picks what it moves over; resting, it leaves the keys'
         // pick alone, even as the keys scroll the tiles under it, which Qt
         // reports as hovering too. Only a move on screen counts.
@@ -72,12 +101,21 @@ FocusScope {
         cellHeight: tileHeight + gap
         model: backend.playlist
         currentIndex: backend.playlistIndex
-        cacheBuffer: height
+        cacheBuffer: height * 3
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: true
         highlightFollowsCurrentItem: false
-        Component.onCompleted: positionViewAtIndex(currentIndex, GridView.Center)
-        onColumnsChanged: Qt.callLater(() => positionViewAtIndex(currentIndex, GridView.Contain))
+        // Attached for scrolling math; reparented onto the grid so Material
+        // cannot inset the tiles — the bar floats over the rightmost photos.
+        ScrollBar.vertical: scrollBar
+        Component.onCompleted: {
+            positionViewAtIndex(currentIndex, GridView.Center)
+            refreshTimeline()
+        }
+        onColumnsChanged: Qt.callLater(() => {
+            positionViewAtIndex(currentIndex, GridView.Contain)
+            refreshTimeline()
+        })
 
         Keys.onReturnPressed: grid.picked(currentIndex)
         Keys.onEnterPressed: grid.picked(currentIndex)
@@ -122,7 +160,8 @@ FocusScope {
                     visible: tile.kind !== "audio"
                     source: tile.kind === "audio" ? "" : "image://thumbnail/" + tile.address
                     sourceSize: Qt.size(view.decodeWidth, Math.round(view.decodeWidth * 3 / 4))
-                    fillMode: Image.PreserveAspectCrop
+                    // Whole picture in the tile — crop made portraits unrecognisable.
+                    fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
                 // A song has no picture of its own here: its name.
@@ -159,7 +198,7 @@ FocusScope {
                         visible: started
                         onStatusChanged: if (status === Image.Ready) started = true
                         source: "image://thumbnail/frame/" + frame + "/" + tile.address
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         retainWhileLoading: true
                         Timer {
@@ -188,6 +227,124 @@ FocusScope {
             }
             TapHandler {
                 onTapped: grid.picked(tile.index)
+            }
+        }
+    }
+
+
+    ScrollBar {
+        id: scrollBar
+        objectName: "gridScrollBar"
+        parent: grid
+        z: 3
+        anchors.top: view.top
+        anchors.bottom: view.bottom
+        // Over the rightmost tiles (view is flush right), not in a side gutter.
+        anchors.right: view.right
+        anchors.rightMargin: 4 + (view.width - view.columns * view.cellWidth)
+        width: 8
+        padding: 0
+        policy: ScrollBar.AlwaysOn
+        minimumSize: 0.08
+        opacity: 0
+        visible: opacity > 0.01 && view.contentHeight > view.height
+        interactive: visible
+
+        function pulse() {
+            if (view.contentHeight <= view.height) {
+                hide()
+                return
+            }
+            opacity = 1
+            scrollHide.restart()
+        }
+        function hide() {
+            scrollHide.stop()
+            opacity = 0
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.InOutQuad
+            }
+        }
+        Timer {
+            id: scrollHide
+            interval: 2000
+            onTriggered: scrollBar.opacity = 0
+        }
+        onPressedChanged: {
+            if (pressed) {
+                scrollHide.stop()
+            } else if (opacity > 0) {
+                scrollHide.restart()
+            }
+        }
+        onHoveredChanged: if (hovered) scrollHide.stop(); else if (opacity > 0 && !pressed) scrollHide.restart()
+
+        contentItem: Rectangle {
+            implicitWidth: 10
+            radius: width / 2
+            color: Qt.rgba(1, 1, 1, scrollBar.pressed ? 0.9 : scrollBar.hovered ? 0.78 : 0.65)
+        }
+        background: Item {}
+    }
+
+    // Floating month/year at the top right while you scroll; fades away
+    // two seconds after the view settles.
+    Item {
+        id: timeline
+        objectName: "gridTimeline"
+        anchors.right: parent.right
+        anchors.rightMargin: view.gap + 8
+        anchors.top: parent.top
+        anchors.topMargin: view.gap + 4
+        width: chip.width
+        height: chip.height
+        opacity: 0
+        visible: opacity > 0.01
+        z: 2
+
+        function pulse() {
+            if (!label.text) {
+                hide()
+                return
+            }
+            opacity = 1
+            dateHide.restart()
+        }
+        function hide() {
+            dateHide.stop()
+            opacity = 0
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 220
+                easing.type: Easing.InOutQuad
+            }
+        }
+        Timer {
+            id: dateHide
+            interval: 2000
+            onTriggered: timeline.opacity = 0
+        }
+
+        Rectangle {
+            id: chip
+            width: label.implicitWidth + 20
+            height: label.implicitHeight + 12
+            radius: Math.min(8, theme.radius)
+            color: Qt.rgba(0, 0, 0, 0.55)
+            Text {
+                id: label
+                objectName: "gridTimelineLabel"
+                anchors.centerIn: parent
+                text: view.timelineLabel
+                color: "#f2f2f4"
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
             }
         }
     }
