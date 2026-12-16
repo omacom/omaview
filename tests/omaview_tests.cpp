@@ -991,6 +991,14 @@ private slots:
         QVERIFY(translator.translate("Main", "Save").isNull());
     }
 
+    void translatorUsesTheSystemLocaleWithoutAnOmarchyFile() {
+        // Velora: файла Omarchy нет, язык берётся из системной локали.
+        if (QFileInfo::exists(QDir::homePath() + "/.config/omarchy/language"))
+            QSKIP("Omarchy language file exists");
+        Translator translator;
+        QCOMPARE(translator.language(), Translator::systemLanguage());
+    }
+
     void translatorFollowsTheLanguageFile() {
         QTemporaryDir dir;
         QVERIFY(write(dir.path() + "/language", "pt-BR\n"));

@@ -1,0 +1,90 @@
+name: Package
+
+on:
+  push:
+    tags: ['v*-velora.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег, чей релиз опубликовать (пусто — только собрать пакет)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Build the package
+    runs-on: ubuntu-latest
+    # Пакет собирается против Qt из Arch, поэтому и сборка здесь.
+    container: archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install base tools
+        run: pacman -Syu --noconfirm --needed git base-devel github-cli dbus
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Install the package's dependencies
+        run: |
+          source packaging/PKGBUILD
+          deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
+          pacman -S --noconfirm --needed "${deps[@]%%[<>=]*}"
+
+      - name: Set up a user and a locale like a desktop's
+        run: |
+          useradd -m tester
+          groupadd other
+          usermod -aG other tester
+          chown -R tester .
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+          locale-gen
+
+      - name: Build
+        run: su tester -c bin/build
+
+      - name: Test
+        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
+
+      - name: Build the package
+        run: |
+          cd packaging
+          su tester -c 'makepkg --noconfirm'
+          source PKGBUILD
+          pkg="$(ls "$pkgname"-*.pkg.tar.zst)"
+          mv "$pkg" "$pkgname-x86_64.pkg.tar.zst"
+          sha256sum "$pkgname-x86_64.pkg.tar.zst" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Keep the package as a workflow artifact
+        run: |
+          mkdir -p artifacts
+          cp packaging/omaview-velora-*.pkg.tar.zst packaging/SHA256SUMS artifacts/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omaview-velora-package
+          path: artifacts/
+
+      - name: Publish the release
+        if: github.event_name == 'push' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # chown для тестов меняет владельца каталога, а gh работает от root.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          tag="${{ inputs.tag || github.ref_name }}"
+          pkg="artifacts/$(ls artifacts | grep pkg.tar.zst)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$pkg" artifacts/SHA256SUMS --clobber
+          else
+            gh release create "$tag" "$pkg" artifacts/SHA256SUMS \
+              --title "$tag" \
+              --notes "Пакет omaview-velora для Omaview Velora $tag, собран в Arch-контейнере из этого тега. Проверка и установка: sha256sum -c SHA256SUMS, затем sudo pacman -U omaview-velora-x86_64.pkg.tar.zst."
+          fi

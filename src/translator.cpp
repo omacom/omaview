@@ -13,7 +13,8 @@
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
-      m_catalogDirectory(catalogDirectory) {
+      m_catalogDirectory(catalogDirectory),
+      m_systemLocaleFallback(languageFile.isEmpty()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -48,6 +49,14 @@ QString Translator::readLanguage(const QString &path) {
     const QString code = QString::fromUtf8(file.readLine()).trimmed();
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
     return valid.match(code).hasMatch() ? code : "en";
+}
+
+// Velora: без файла Omarchy язык берётся из системной локали (ru_RU -> ru).
+QString Translator::systemLanguage() {
+    const QString name = QLocale::system().name();
+    static const QRegularExpression valid("^[a-z]{2,3}");
+    const auto match = valid.match(name.toLower());
+    return match.hasMatch() ? match.captured(0) : "en";
 }
 
 // CLDR cardinal plural categories for whole counts, for Omarchy's languages
@@ -129,7 +138,9 @@ void Translator::reload() {
         m_watcher.addPath(m_languageFile);
 
     // Catalogs are compiled in, so only a different language needs a reload.
-    const QString language = readLanguage(m_languageFile);
+    const QString language = QFileInfo::exists(m_languageFile)
+                                 ? readLanguage(m_languageFile)
+                                 : m_systemLocaleFallback ? systemLanguage() : QString("en");
     if (language == this->language())
         return;
 

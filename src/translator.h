@@ -29,6 +29,7 @@ public:
                       int n = -1) const override;
 
     static QString readLanguage(const QString &path);
+    static QString systemLanguage();
     static QString pluralCategory(const QString &language, long long count);
     static QLocale formatLocale(const QString &language);
 
@@ -40,6 +41,9 @@ private:
 
     QString m_languageFile;
     QString m_catalogDirectory;
+    // Velora: файл языка не передан, поэтому при отсутствии файла Omarchy
+    // язык берётся из системной локали.
+    bool m_systemLocaleFallback = false;
     // A translation, and the language whose catalog it came from, so a
     // counted string falling back to English takes English plural rules.
     struct Entry {
