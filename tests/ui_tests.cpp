@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJSValue>
 #include <QMediaPlayer>
 #include <QPainter>
 #include <QVideoFrame>
@@ -17,6 +18,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "bindings.h"
 #include "filepicker.h"
 #include "inhibit.h"
 #include "theme.h"
@@ -103,6 +105,7 @@ class UiTests : public QObject {
         w->engine->rootContext()->setContextProperty("theme", w->theme.get());
         w->engine->rootContext()->setContextProperty("backend", w->backend.get());
         w->engine->rootContext()->setContextProperty("idle", w->idle.get());
+        w->engine->setInitialProperties({{"bindings", loadBindings(state + "/bindings.json")}});
         w->engine->addImageProvider("thumbnail", new ThumbnailProvider);
         w->engine->load(QUrl("qrc:/Main.qml"));
         if (w->engine->rootObjects().isEmpty())
@@ -217,6 +220,9 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(w->window));
 
         w->backend->open({m_clip});
+        // The controls are hidden from the start; the picture is all that shows.
+        QVERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY(!find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
         QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
         QTRY_VERIFY_WITH_TIMEOUT(w->backend->position() > 300, 10000);
         QVERIFY(w->backend->hasVideo());
@@ -298,8 +304,8 @@ private slots:
         QVERIFY(w->backend->position() < stepped);
         QVERIFY(stepped - w->backend->position() <= 60);
 
-        // The controls show from the start; Esc puts them away, and Tab
-        // brings them back.
+        // With the controls up, Esc puts them away, and Tab brings
+        // them back and puts them away again.
         auto *overlay = find<QQuickItem>(w.get(), "overlay");
         QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
         QTRY_COMPARE(overlay->property("item").value<QQuickItem *>()->opacity(), 1.0);
@@ -387,7 +393,10 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_Escape);
         QTRY_VERIFY(!w->window->property("gridShown").toBool());
         // The controls' grid button opens it too, clicked once the controls
-        // are laid out in the window's new shape, so the click lands on it.
+        // are brought in with Tab and laid out in the window's new shape,
+        // so the click lands on it.
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(w->window->property("overlayShown").toBool());
         QTRY_VERIFY(w->window->property("sized").toBool() && w->window->property("reshaped").toBool());
         QQuickItem *gridButton = nullptr;
         QTRY_VERIFY([&] {
@@ -411,8 +420,7 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_Escape);
         QTRY_VERIFY(!w->window->property("gridShown").toBool());
         w->backend->play();
-        // Looping, the end goes back to the start rather than stopping.
-        QTest::keyClick(w->window, Qt::Key_R);
+        // Looping by default, the end goes back to the start rather than stopping.
         QVERIFY(w->backend->looping());
         w->backend->seek(w->backend->duration() - 300);
         QTRY_VERIFY_WITH_TIMEOUT(w->backend->position() < 1000, 10000);
@@ -493,6 +501,133 @@ private slots:
         w->backend->pause();
         QTRY_COMPARE(find<QQuickItem>(w.get(), "levelOsd")->opacity(), 1.0);
         shot(w.get(), "8-light");
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void bindingsRecoverFromInvalidConfig() {
+        const QString path = m_dir.filePath("bad-bindings.json");
+        const auto defaults = loadBindings(path);
+        QVERIFY(write(path, "{"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*bad-bindings.json: .*"));
+        QCOMPARE(loadBindings(path), defaults);
+
+        QVERIFY(write(path, R"json({"keys":{"left":["Ctrl+NoSuchKey"],"up":["K"]},
+                                   "mouse":{"pictureWheel":"files","leftClick":"unknown"}})json"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*Invalid key binding for left"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*Invalid mouse binding for leftClick"));
+        const auto valid = loadBindings(path);
+        QCOMPARE(valid.value("keys").toMap().value("left"), defaults.value("keys").toMap().value("left"));
+        QCOMPARE(valid.value("keys").toMap().value("up").toList(), QVariantList({QString("K")}));
+        QCOMPARE(valid.value("mouse").toMap().value("pictureWheel").toString(), QString("files"));
+
+        QVERIFY(write(path, R"json({"keys":{"left":["q"],"up":["K"]},"mouse":{"pictureWheel":"files"}})json"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(".*Q is bound to both left and quit.*"));
+        const auto conflict = loadBindings(path);
+        QCOMPARE(conflict.value("keys"), defaults.value("keys"));
+        QCOMPARE(conflict.value("mouse").toMap().value("pictureWheel").toString(), QString("files"));
+
+        QVERIFY(write(path, R"json({"keys":{"left":["Right"],"right":["Left"],"quit":[]}})json"));
+        const auto swapped = loadBindings(path).value("keys").toMap();
+        QCOMPARE(swapped.value("left").toList(), QVariantList({QString("Right")}));
+        QCOMPARE(swapped.value("right").toList(), QVariantList({QString("Left")}));
+        QVERIFY(swapped.value("quit").toList().isEmpty());
+    }
+
+    void customizedControlsFollowTheView() {
+        const QString state = m_dir.filePath("custom-controls");
+        QVERIFY(QDir().mkpath(state));
+        QVERIFY(write(state + "/bindings.json", R"json({
+            "keys": {
+                "left": ["Left", "H"], "down": ["Down", "J"], "up": ["Up", "K"], "right": ["Right", "L"],
+                "grid": ["G"], "help": ["F2"], "back": ["F3"], "nextFile": []
+            },
+            "mouse": {"pictureWheel": "files", "middleClick": "nextFile"}
+        })json"));
+        QStringList pictures;
+        for (int i = 0; i < 4; ++i) {
+            const QString path = state + QString("/%1.svg").arg(i);
+            QVERIFY(write(path, "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='600'>"
+                               "<rect width='800' height='600' fill='navy'/></svg>"));
+            pictures.append(path);
+        }
+
+        auto w = open(state);
+        QVERIFY(w->window);
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->backend->open(pictures);
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY(view->property("ready").toBool());
+        w->window->setProperty("overlayShown", false);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QCOMPARE(w->backend->playlistIndex(), 1);
+        QTest::keyClick(w->window, Qt::Key_H);
+        QCOMPARE(w->backend->playlistIndex(), 0);
+        QTest::keyClick(w->window, Qt::Key_N);
+        QCOMPARE(w->backend->playlistIndex(), 0);
+        QTest::keyClick(w->window, Qt::Key_Plus);
+        QTest::keyClick(w->window, Qt::Key_H);
+        QVERIFY(view->property("panX").toDouble() > 0);
+        QCOMPARE(w->backend->playlistIndex(), 0);
+        QTest::keyClick(w->window, Qt::Key_0);
+
+        const QPoint middle(w->window->width() / 2, w->window->height() / 2);
+        QTest::mouseClick(w->window, Qt::MiddleButton, Qt::NoModifier, middle);
+        QCOMPARE(w->backend->playlistIndex(), 1);
+        QTest::wheelEvent(w->window, middle, QPoint(0, -60));
+        QCOMPARE(w->backend->playlistIndex(), 1);
+        QTest::wheelEvent(w->window, middle, QPoint(0, -60));
+        QCOMPARE(w->backend->playlistIndex(), 2);
+        QTest::wheelEvent(w->window, middle, QPoint(0, 120));
+        QCOMPARE(w->backend->playlistIndex(), 1);
+        QVERIFY(view->property("fitted").toBool());
+
+        QTest::keyClick(w->window, Qt::Key_G);
+        QTRY_VERIFY(find<QQuickItem>(w.get(), "gridView"));
+        auto *grid = find<QQuickItem>(w.get(), "gridView");
+        QTest::keyClick(w->window, Qt::Key_Home);
+        QCOMPARE(grid->property("currentIndex").toInt(), 0);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QCOMPARE(grid->property("currentIndex").toInt(), 1);
+        QTest::keyClick(w->window, Qt::Key_H);
+        QCOMPARE(grid->property("currentIndex").toInt(), 0);
+        QTest::keyClick(w->window, Qt::Key_J);
+        const int row = grid->property("columns").toInt();
+        QCOMPARE(grid->property("currentIndex").toInt(), row);
+        QTest::keyClick(w->window, Qt::Key_K);
+        QCOMPARE(grid->property("currentIndex").toInt(), 0);
+        QCOMPARE(w->backend->playlistIndex(), 1);
+        QTest::keyClick(w->window, Qt::Key_Return);
+        QTRY_VERIFY(!w->window->property("gridShown").toBool());
+        QCOMPARE(w->backend->playlistIndex(), 0);
+
+        QTest::keyClick(w->window, Qt::Key_F2);
+        auto *help = find<QObject>(w.get(), "help");
+        QTRY_VERIFY(help->property("opened").toBool());
+        const auto rows = w->window->property("pictureShortcuts").value<QJSValue>().toVariant().toList();
+        QVERIFY(rows.first().toMap().value("keys").toString().contains("Left / H"));
+        shot(w.get(), "custom-shortcuts");
+        QTest::keyClick(w->window, Qt::Key_F3);
+        QTRY_VERIFY(!help->property("visible").toBool());
+
+        auto *info = find<QObject>(w.get(), "info");
+        QTest::keyClick(w->window, Qt::Key_I);
+        QTRY_VERIFY(info->property("opened").toBool());
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QVERIFY(info->property("opened").toBool());
+        QTest::keyClick(w->window, Qt::Key_F3);
+        QTRY_VERIFY(!info->property("visible").toBool());
+
+        QTest::keyClick(w->window, Qt::Key_G);
+        QTRY_VERIFY(w->window->property("gridShown").toBool());
+        QTest::keyClick(w->window, Qt::Key_F2);
+        QTRY_VERIFY(help->property("opened").toBool());
+        QTest::keyClick(w->window, Qt::Key_F3);
+        QTRY_VERIFY(!help->property("visible").toBool());
+        QVERIFY(w->window->property("gridShown").toBool());
+        QTest::keyClick(w->window, Qt::Key_F3);
+        QTRY_VERIFY(!w->window->property("gridShown").toBool());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
@@ -704,8 +839,9 @@ private slots:
         w->window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(w->window));
 
-        // A photo with its controls, and its card.
+        // A photo with its controls, brought in with Tab, and its card.
         w->backend->open({folder + "/IMG_2041.jpg"});
+        QTest::keyClick(w->window, Qt::Key_Tab);
         auto *view = find<QQuickItem>(w.get(), "pictureView");
         QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
         QTRY_COMPARE(w->backend->playlistCount(), 9);
@@ -751,6 +887,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!find<QQuickItem>(w.get(), "subtitle")->property("text").toString().isEmpty(), 8000);
         w->backend->pause();
         QTRY_VERIFY_WITH_TIMEOUT(w->backend->currentFrame().isValid(), 5000);
+        QTest::keyClick(w->window, Qt::Key_Tab);
         QTest::qWait(500);
         shot(w.get(), "overlay");
         QTest::keyClick(w->window, Qt::Key_Tab);

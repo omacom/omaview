@@ -42,14 +42,14 @@ A picture never starts the video engine. The backend reads its header in a worke
 
 ## The design: bare
 
-Four directions were drawn (`plans/mockups/`, HTML source and 2880×1800 renders): overlay controls that fade in over the picture, Omarchy chrome framing it, a folder shelf beside it, and bare. David picked **direction 3, bare** (`3-bare.png`), with **Tab revealing direction 1's overlay** (`1-overlay.png`). It since starts with the controls up instead, and Tab puts them away for the bare window:
+Four directions were drawn (`plans/mockups/`, HTML source and 2880×1800 renders): overlay controls that fade in over the picture, Omarchy chrome framing it, a folder shelf beside it, and bare. David picked **direction 3, bare** (`3-bare.png`), with **Tab revealing direction 1's overlay** (`1-overlay.png`). It starts bare, and Tab reveals the overlay:
 
 - **A thin accent progress line** along the bottom edge, three pixels, the only thing always on screen.
 - **The corner** shows for two seconds whenever a file opens or something changes (playing or paused, a seek, the volume, the speed, a picture's zoom or turn): the play state, the time or a picture's place in its folder and zoom, and the file name. A paused video keeps it. In the middle, for two seconds, the volume and the speed show their level, since a level is hard to judge by ear or eye alone, and what came of something asked for shows too: a frame saved or copied, a picture copied or printed, or why one of those, a trash, the file dialog or a subtitle file failed. Nothing else speaks up: no notice for a subtitle, track or chapter, and nothing when resuming or at the end of a file.
 - **The pointer brings in nothing**, with one exception: hovering the bottom edge grows the line into the same timeline, with a frame from the preview strip above the pointer, and dragging or clicking it seeks. That is the overlay direction's best idea, kept where it does not cost the picture anything. The pointer hides after a second of stillness.
 - **Clicking** the picture plays and pauses, **double-clicking** toggles fullscreen, and the **wheel** changes volume.
 
-**The controls** show from the start, and **Tab** takes them away and brings them back: the title alone across the top, with quiet borderless icons in its corner for **Copy frame**, **Trim in Omacut** and **?** (every key), and the transport across the bottom — play, seek, volume, the time, the timeline with chapter ticks and hover previews, and loop, speed, subtitles, audio track, the grid (with more than one file) and fullscreen, as plain icons and labels without borders or key hints, the keys being in **?** — over gradients so they read on any picture. They stay until Tab again, rather than fading; Esc also puts them away, and they stay as they were from one file to the next. Every key works the same whether they show or not.
+**The controls** are hidden from the start, and **Tab** brings them in and takes them away: the title alone across the top, with quiet borderless icons in its corner for **Copy frame**, **Trim in Omacut** and **?** (every key), and the transport across the bottom — play, seek, volume, the time, the timeline with chapter ticks and hover previews, and loop, speed, subtitles, audio track, the grid (with more than one file) and fullscreen, as plain icons and labels without borders or key hints, the keys being in **?** — over gradients so they read on any picture. They stay until Tab again, rather than fading; Esc also puts them away, and they stay as they were from one file to the next. Every key works the same whether they show or not.
 
 The letterbox around the picture is black whatever the theme, as every player's is; the level display and the controls take the theme's background and accent, so they read on any picture and match the desktop.
 
@@ -201,7 +201,7 @@ David was away while this was built, so these were decided rather than asked, an
 - **The arrows mean what fits.** Stepping through photos with the arrows is what every image viewer does, and seeking with them what every video player does; a folder of both gets both, with N/P stepping either way.
 - **Songs and pictures don't mix in a folder**, so an album's cover isn't a track and a camera folder's voice memos aren't pictures.
 - **mpv stays installed.** Omarchy uses it for the webcam overlay, the yt-dlp host and the battery sound, and people who chose it keep it.
-- **Omaview starts with the controls up**, and Tab's choice holds from file to file but isn't saved.
+- **Omaview starts with the controls hidden**, and Tab's choice holds from file to file but isn't saved.
 - **Resume is on by default**, past five minutes, with a one-key way out (Home).
 - **The next file in the folder is offered, never started.**
 - **Keys follow YouTube and VLC**, not mpv, because the people a default player is for know those.

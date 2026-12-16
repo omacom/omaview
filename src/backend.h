@@ -366,7 +366,7 @@ private:
     QProcess m_boostProcess;
     QTimer m_boostTimeout;
     QTimer m_boostTimer;
-    bool m_looping = false;
+    bool m_looping = true;
     bool m_holdPlayback = false;
     bool m_heldBehindGrid = false;
     bool m_muted = false;

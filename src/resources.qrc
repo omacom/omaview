@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="bindings.json">bindings.json</file>
         <file alias="Main.qml">Main.qml</file>
         <file alias="ControlsOverlay.qml">ControlsOverlay.qml</file>
         <file alias="ControlButton.qml">ControlButton.qml</file>

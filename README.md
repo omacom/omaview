@@ -1,6 +1,6 @@
 # Omaview
 
-Omarchy's picture viewer and media player, listed in the launcher as Media Viewer. Open a photo, a video or a song, or a whole folder, and look at it: the controls along the bottom and the title across the top, or nothing but the picture once Tab puts them away. Step through a folder with the arrows, zoom with the wheel, and watch the clips between the photos in the same window.
+Omarchy's picture viewer and media player, listed in the launcher as Media Viewer. Open a photo, a video or a song, or a whole folder, and look at it: nothing but the picture, with the controls along the bottom and the title across the top only while Tab has brought them in. Step through a folder with the arrows, zoom with the wheel, and watch the clips between the photos in the same window.
 
 ![A photo, with its controls](screenshots/picture.jpg)
 
@@ -8,11 +8,11 @@ Ctrl+M, or opening a folder, shows everything in it as a grid. Pictures fill in 
 
 ![The folder as a grid, a film previewing in its tile](screenshots/grid.jpg)
 
-Videos and songs get a timeline with preview frames and chapter ticks, subtitles and audio tracks by language, speed, loop (R), and a volume that goes on to 150% for quiet recordings. Where you stopped in anything long is remembered.
+Videos and songs get a timeline with preview frames and chapter ticks, subtitles and audio tracks by language, speed, looping by default (R turns it off or on), and a volume that goes on to 150% for quiet recordings. Where you stopped in anything long is remembered.
 
 ![A film with its controls and subtitles](screenshots/overlay.jpg)
 
-With the controls put away, only the picture is left, and a corner says where you are for a moment whenever something changes. The volume, the speed, and what came of a copy, a save or a print show a moment in the middle.
+By default, only the picture is left, and a corner says where you are for a moment whenever something changes. The volume, the speed, and what came of a copy, a save or a print show a moment in the middle.
 
 ![The same film, bare](screenshots/bare.jpg)
 
@@ -86,6 +86,32 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 | `Ctrl+O` | Open files |
 | `?` | Every shortcut |
 | `Q` | Quit |
+
+### Customize controls
+
+Create `~/.config/omaview/bindings.json` (or `$XDG_CONFIG_HOME/omaview/bindings.json`) and restart Omaview. This example adds Vim movement alongside the arrows, uses the wheel to browse pictures, and assigns the mouse's back and forward buttons to file navigation.
+
+```json
+{
+  "keys": {
+    "left": ["Left", "H"],
+    "down": ["Down", "J"],
+    "up": ["Up", "K"],
+    "right": ["Right", "L"]
+  },
+  "mouse": {
+    "pictureWheel": "files",
+    "backClick": "previousFile",
+    "forwardClick": "nextFile"
+  }
+}
+```
+
+The movement keys step between fitted pictures horizontally, pan zoomed pictures, move the selection in the folder grid, and seek horizontally or adjust volume vertically during playback.
+
+See [the default bindings](src/bindings.json) for the action names. Each `keys` entry replaces that action's list of shortcuts. Use a single key or a combination such as `Ctrl+J` per entry, and `[]` to unbind an action. Omitted entries keep their defaults. If two actions use the same shortcut, Omaview reports the conflict on stderr and uses the default keys. The shortcut overlay and button tooltips show the active keys.
+
+Media-surface clicks accept `none`, `playPause` (video or audio), `fullscreen`, `previousFile`, or `nextFile`. The two wheel settings accept `none`, `zoom` (pictures), `volume` (video or audio), or `files` (scroll up for the previous file and down for the next). Grid scrolling and controls such as the timeline keep their usual behavior.
 
 ## What it remembers
 
