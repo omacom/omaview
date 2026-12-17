@@ -20,6 +20,7 @@
 #include <QtAudio>
 #include <QtConcurrent>
 #include <cmath>
+#include <cstring>
 
 #include "filepicker.h"
 #include "playlist.h"
@@ -313,11 +314,12 @@ void Backend::ensurePlayer() {
     }
     connect(
         m_sink, &QVideoSink::videoFrameChanged, this,
-        [this](const QVideoFrame &frame) {
+        [this](const QVideoFrame &raw) {
             // The player clears the sink at the end of a file; the last frame
             // stays on screen instead, and a new file clears it in load().
-            if (!frame.isValid())
+            if (!raw.isValid())
                 return;
+            const QVideoFrame frame = opaqueVideoFrame(raw);
             QSize size;
             bool upright = false;
             quint64 generation;
@@ -432,6 +434,95 @@ void Backend::setRhi(QRhi *rhi) {
     m_rhi = rhi;
     if (m_sink)
         m_sink->setRhi(rhi);
+}
+
+QVideoFrame Backend::opaqueVideoFrame(const QVideoFrame &frame) {
+    if (!frame.isValid() || frame.handleType() != QVideoFrame::NoHandle)
+        return frame;
+
+    int padOffset = -1;
+    switch (frame.pixelFormat()) {
+    case QVideoFrameFormat::Format_BGRX8888:
+    case QVideoFrameFormat::Format_RGBX8888:
+        padOffset = 3;
+        break;
+    case QVideoFrameFormat::Format_XRGB8888:
+    case QVideoFrameFormat::Format_XBGR8888:
+        padOffset = 0;
+        break;
+    default:
+        return frame;
+    }
+
+    QVideoFrame source = frame;
+    const bool alreadyMapped = source.isMapped();
+    if (alreadyMapped ? !source.isReadable() : !source.map(QVideoFrame::ReadOnly))
+        return frame;
+
+    struct Unmapper {
+        QVideoFrame &target;
+        bool active;
+        ~Unmapper() {
+            if (active)
+                target.unmap();
+        }
+    } unmapSource{source, !alreadyMapped};
+
+    const int width = source.width();
+    const int height = source.height();
+    const uchar *src = source.bits(0);
+    const int srcStride = source.bytesPerLine(0);
+    const qsizetype rowBytes = qsizetype(width) * 4;
+    if (width <= 0 || height <= 0 || !src || srcStride < rowBytes)
+        return frame;
+    const qsizetype neededSrcBytes = qsizetype(height - 1) * srcStride + rowBytes;
+    const int mappedSrcBytes = source.mappedBytes(0);
+    if (mappedSrcBytes > 0 && qsizetype(mappedSrcBytes) < neededSrcBytes)
+        return frame;
+
+    bool alreadyOpaque = true;
+    for (int y = 0; y < height && alreadyOpaque; ++y) {
+        const uchar *row = src + qsizetype(y) * srcStride;
+        for (int x = 0; x < width; ++x) {
+            if (row[qsizetype(x) * 4 + padOffset] != 0xFF) {
+                alreadyOpaque = false;
+                break;
+            }
+        }
+    }
+    if (alreadyOpaque)
+        return frame;
+
+    QVideoFrame opaque(source.surfaceFormat());
+    if (!opaque.isValid() || !opaque.map(QVideoFrame::WriteOnly))
+        return frame;
+    Unmapper unmapOpaque{opaque, true};
+
+    uchar *dst = opaque.bits(0);
+    const int dstStride = opaque.bytesPerLine(0);
+    if (!dst || dstStride < rowBytes)
+        return frame;
+    const qsizetype neededDstBytes = qsizetype(height - 1) * dstStride + rowBytes;
+    const int mappedDstBytes = opaque.mappedBytes(0);
+    if (mappedDstBytes > 0 && qsizetype(mappedDstBytes) < neededDstBytes)
+        return frame;
+
+    for (int y = 0; y < height; ++y) {
+        const uchar *srcRow = src + qsizetype(y) * srcStride;
+        uchar *dstRow = dst + qsizetype(y) * dstStride;
+        std::memcpy(dstRow, srcRow, rowBytes);
+        for (qsizetype offset = padOffset; offset < rowBytes; offset += 4)
+            dstRow[offset] = 0xFF;
+    }
+
+    unmapOpaque.active = false;
+    opaque.unmap();
+    opaque.setStartTime(source.startTime());
+    opaque.setEndTime(source.endTime());
+    opaque.setRotation(source.rotation());
+    opaque.setMirrored(source.mirrored());
+    opaque.setSubtitleText(source.subtitleText());
+    return opaque;
 }
 
 void Backend::open(const QStringList &arguments) {
