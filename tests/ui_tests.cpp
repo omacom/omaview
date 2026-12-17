@@ -13,6 +13,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -204,6 +205,58 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_O, Qt::ControlModifier);
         QCOMPARE(w->picker->opens, 1);
         shot(w.get(), "0-empty");
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void playbackClicks() {
+        auto w = open(m_dir.filePath("clicks"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->position() > 300, 10000);
+        const int interval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
+        QSignalSpy changes(w->backend.get(), &Backend::playingChanged);
+        for (bool playing : {true, false}) {
+            QCOMPARE(w->backend->playing(), playing);
+            changes.clear();
+            QTest::mouseDClick(w->window, Qt::LeftButton);
+            QCOMPARE(w->window->visibility() == QWindow::FullScreen, playing);
+            QTest::qWait(interval + 100);
+            QCOMPARE(changes.size(), 0);
+
+            QTest::mouseClick(w->window, Qt::LeftButton);
+            QTest::qWait(interval / 2);
+            QCOMPARE(changes.size(), 0);
+            QTRY_COMPARE(w->backend->playing(), !playing);
+            QCOMPARE(changes.size(), 1);
+        }
+
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        w->backend->open({m_second});
+        QTRY_VERIFY(w->backend->playing());
+        QTest::qWait(interval + 100);
+        QVERIFY(w->backend->playing());
+
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTest::keyClick(w->window, Qt::Key_Space);
+        QVERIFY(!w->backend->playing());
+        QTest::qWait(interval + 100);
+        QVERIFY(!w->backend->playing());
+
+        QTRY_VERIFY(w->backend->seekable() && w->backend->hasVideo());
+        QSignalSpy frameSteps(w->backend.get(), &Backend::seeked);
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTest::keyClick(w->window, Qt::Key_Period);
+        QCOMPARE(frameSteps.size(), 1);
+        QTest::qWait(interval + 100);
+        QVERIFY(!w->backend->playing());
+
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(w->window->property("gridShown").toBool());
+        QTest::qWait(interval + 100);
+        QVERIFY(!w->backend->playing());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }

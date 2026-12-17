@@ -229,6 +229,7 @@ signals:
     void mediaChanged();
     void metadataChanged();
     void playingChanged();
+    void playbackRequested();
     void statusChanged();
     void positionChanged();
     void durationChanged();
