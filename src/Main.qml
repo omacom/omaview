@@ -32,6 +32,9 @@ ApplicationWindow {
     Material.accent: theme.accent
     Material.background: theme.background
     Material.foreground: theme.foreground
+    // Omarchy's font, at the size Material gives controls, scaled with Omarchy's text size.
+    font.family: theme.fontFamily
+    font.pixelSize: Math.round(14 * theme.textScale)
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool fullscreen: visibility === Window.FullScreen
@@ -550,7 +553,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: backend.title
                 color: "white"
-                font.pixelSize: 20
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(20 * theme.textScale)
                 font.weight: Font.Medium
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
@@ -560,7 +564,8 @@ ApplicationWindow {
                 visible: backend.artist !== ""
                 text: backend.artist
                 color: "#9a9aa0"
-                font.pixelSize: 15
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(15 * theme.textScale)
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
             }
@@ -581,6 +586,7 @@ ApplicationWindow {
                - (win.overlayShown ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
+            font.family: theme.fontFamily
             font.pixelSize: Math.max(14, Math.round(root.picture.height * 0.045))
             font.weight: Font.Medium
             style: Text.Outline
@@ -613,7 +619,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: (backend.isPicture ? qsTr("Can't show %1") : qsTr("Can't play %1")).arg(backend.fileName)
                 color: "white"
-                font.pixelSize: 17
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(17 * theme.textScale)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
             }
@@ -622,7 +629,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: backend.error
                 color: "#9a9aa0"
-                font.pixelSize: 14
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(14 * theme.textScale)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
             }
@@ -745,14 +753,15 @@ ApplicationWindow {
                           : backend.duration > 0 ? Format.clock(backend.position) + " / " + Format.clock(backend.duration)
                           : Format.clock(backend.position)
                     color: theme.foreground
-                    font.family: "monospace"
-                    font.pixelSize: 13
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(13 * theme.textScale)
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: backend.fileName
                     color: theme.colors.muted
-                    font.pixelSize: 13
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(13 * theme.textScale)
                     elide: Text.ElideMiddle
                     width: Math.min(implicitWidth, win.width * 0.5)
                 }
@@ -792,7 +801,8 @@ ApplicationWindow {
                     width: Math.min(implicitWidth, levelOsd.parent.width - 92)
                     text: levelOsd.message
                     color: theme.foreground
-                    font.pixelSize: 17
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(17 * theme.textScale)
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
                 }
@@ -805,7 +815,8 @@ ApplicationWindow {
                           : backend.muted ? qsTr("Muted")
                           : Math.round(backend.volume * 100).toLocaleString(Qt.locale(), 'f', 0) + "%"
                     color: theme.accent
-                    font.pixelSize: 28
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(28 * theme.textScale)
                     font.weight: Font.DemiBold
                 }
                 Text {
@@ -813,7 +824,8 @@ ApplicationWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: levelOsd.speed ? qsTr("Speed") : qsTr("Volume")
                     color: theme.colors.muted
-                    font.pixelSize: 13
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(13 * theme.textScale)
                 }
             }
         }
@@ -920,7 +932,7 @@ ApplicationWindow {
                     text: qsTr("Chapters")
                     color: theme.colors.muted
                     font.capitalization: Font.AllUppercase
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * theme.textScale)
                 }
                 Repeater {
                     model: backend.chapters
@@ -931,7 +943,6 @@ ApplicationWindow {
                         Label {
                             Layout.preferredWidth: 110
                             text: Format.clock(modelData.start)
-                            font.family: "monospace"
                             color: modelData.title === backend.chapterTitle ? theme.accent : theme.colors.muted
                         }
                         Label {
@@ -990,7 +1001,6 @@ ApplicationWindow {
                         Layout.topMargin: modelData.header && index > 0 ? 12 : 0
                         text: modelData.header ? modelData.action : modelData.keys
                         color: modelData.header ? theme.colors.muted : theme.accent
-                        font.family: modelData.header ? win.font.family : "monospace"
                         font.bold: !modelData.header
                         font.capitalization: modelData.header ? Font.AllUppercase : Font.MixedCase
                     }

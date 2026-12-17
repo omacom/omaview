@@ -44,7 +44,8 @@ Rectangle {
             visible: control.text !== ""
             text: control.text
             color: "#e6e6ea"
-            font.pixelSize: 13
+            font.family: theme.fontFamily
+            font.pixelSize: Math.round(13 * theme.textScale)
             width: Math.min(implicitWidth, 160)
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
