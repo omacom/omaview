@@ -270,6 +270,7 @@ private:
         QList<subtitles::Cue> cues;
         bool cuesLoaded = false;
         bool cuesLoading = false;
+        bool cuesFailed = false;
     };
 
     void ensurePlayer();

@@ -785,6 +785,62 @@ private slots:
         english.close();
     }
 
+    void autoSelectedEmbeddedSubtitlesDoNotStallPlayback() {
+        QTemporaryDir state;
+        QVERIFY(write(state.filePath("en.srt"),
+                      "1\n00:00:00,400 --> 00:00:04,500\nHello there.\n\n"
+                      "2\n00:00:05,000 --> 00:00:07,500\nLater line.\n"));
+        QVERIFY(ffmpeg(state.path(),
+                       {"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=8", "-f", "lavfi", "-i",
+                        "sine=duration=8", "-i", "en.srt", "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v",
+                        "libx264", "-preset", "ultrafast", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac",
+                        "2", "-c:s", "srt", "-metadata:s:a:0", "language=jpn", "-metadata:s:s:0", "language=eng",
+                        "-disposition:s:0", "default+forced", "jpn.mkv"}));
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.setLanguage("en");
+        backend.open({state.filePath("jpn.mkv")});
+
+        // Japanese audio for an English reader turns embedded English subtitles on
+        // without stalling playback.
+        QTRY_VERIFY_WITH_TIMEOUT(backend.subtitleChoices() == 1, 10000);
+        QTRY_COMPARE(backend.audioLabel(), probe::languageName("ja") + " · stereo");
+        QTRY_COMPARE(backend.subtitleLabel(), probe::languageName("en"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.subtitleText(), QString("Hello there."), 10000);
+        const qint64 afterLoad = backend.position();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.position() >= qMax<qint64>(1500, afterLoad + 500), 10000);
+        QVERIFY(backend.playing());
+
+        // Pause inside the first cue before checking that cycling embedded
+        // subtitles off and back on restores the line from cached cues, then
+        // confirm playback still advances after cycling.
+        QTRY_VERIFY_WITH_TIMEOUT(backend.seekable(), 10000);
+        backend.pause();
+        QTRY_VERIFY(!backend.playing());
+        backend.seek(2000);
+        QCOMPARE(backend.subtitleText(), QString("Hello there."));
+        backend.cycleSubtitles();
+        QCOMPARE(backend.subtitleLabel(), QString());
+        QCOMPARE(backend.subtitleText(), QString());
+        backend.cycleSubtitles();
+        QCOMPARE(backend.subtitleLabel(), probe::languageName("en"));
+        QCOMPARE(backend.subtitleText(), QString("Hello there."));
+        backend.play();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+        const qint64 afterCycle = backend.position();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.position() >= afterCycle + 500, 10000);
+        QVERIFY(backend.playing());
+
+        // Seeking into the middle of a later cue shows it immediately.
+        backend.seek(6000);
+        QTRY_COMPARE(backend.subtitleText(), QString("Later line."));
+        backend.close();
+    }
+
     void resumesWhereItWasLeft() {
         QTemporaryDir state;
         // Six minutes, at a frame a second, so it is quick to make.
