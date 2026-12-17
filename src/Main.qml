@@ -271,6 +271,7 @@ ApplicationWindow {
                 win.holding = false
         }
         function onMediaChanged() {
+            mediaTap.pendingPlayback = false
             win.opening = false
             // Each file takes the window to its own shape.
             win.sized = false
@@ -628,17 +629,23 @@ ApplicationWindow {
             }
         }
 
-        // Clicking plays and pauses; a double click is fullscreen, and its
-        // second click undoes the first one's pause.
-        // A picture only goes fullscreen.
         TapHandler {
-            id: tap
+            id: mediaTap
             enabled: backend.hasMedia
+            property bool pendingPlayback: false
+            // Let Qt confirm a single tap. Its exclusive doubleTapped signal
+            // also waits, so use the tap count on the second release instead.
+            exclusiveSignals: TapHandler.SingleTap | TapHandler.DoubleTap
             onTapped: {
-                if (!backend.isPicture)
-                    backend.togglePlay()
-                if (tap.tapCount === 2)
+                pendingPlayback = tapCount === 1 && win.playable
+                if (tapCount === 2)
                     win.toggleFullscreen()
+            }
+            onSingleTapped: {
+                if (pendingPlayback) {
+                    pendingPlayback = false
+                    backend.togglePlay()
+                }
             }
         }
         TapHandler {
