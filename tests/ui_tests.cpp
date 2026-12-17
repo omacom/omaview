@@ -237,6 +237,26 @@ private slots:
         QTRY_VERIFY(w->backend->playing());
         QTest::qWait(interval + 100);
         QVERIFY(w->backend->playing());
+
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTest::keyClick(w->window, Qt::Key_Space);
+        QVERIFY(!w->backend->playing());
+        QTest::qWait(interval + 100);
+        QVERIFY(!w->backend->playing());
+
+        QTRY_VERIFY(w->backend->seekable() && w->backend->hasVideo());
+        QSignalSpy frameSteps(w->backend.get(), &Backend::seeked);
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTest::keyClick(w->window, Qt::Key_Period);
+        QCOMPARE(frameSteps.size(), 1);
+        QTest::qWait(interval + 100);
+        QVERIFY(!w->backend->playing());
+
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(w->window->property("gridShown").toBool());
+        QTest::qWait(interval + 100);
+        QVERIFY(!w->backend->playing());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }

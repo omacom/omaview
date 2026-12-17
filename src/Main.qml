@@ -39,6 +39,10 @@ ApplicationWindow {
     // and they stay as they were from one file to the next.
     property bool overlayShown: true
     property bool gridShown: false
+    onGridShownChanged: {
+        if (gridShown)
+            mediaTap.pendingPlayback = false
+    }
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
     property bool sized: false
@@ -271,7 +275,6 @@ ApplicationWindow {
                 win.holding = false
         }
         function onMediaChanged() {
-            mediaTap.pendingPlayback = false
             win.opening = false
             // Each file takes the window to its own shape.
             win.sized = false
@@ -284,7 +287,11 @@ ApplicationWindow {
             win.poke()
         }
         function onSeeked() { win.poke() }
-        function onPlayingChanged() { win.poke() }
+        function onPlaybackRequested() { mediaTap.pendingPlayback = false }
+        function onPlayingChanged() {
+            mediaTap.pendingPlayback = false
+            win.poke()
+        }
         function onVolumeChanged() { win.poke() }
         function onRateChanged() { win.poke() }
         function onRotationChanged() { win.poke() }
