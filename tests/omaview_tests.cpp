@@ -20,6 +20,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -379,8 +380,11 @@ private slots:
             if (line.startsWith("MimeType="))
                 claimed = line.mid(9).split(';', Qt::SkipEmptyParts);
         QVERIFY(!claimed.isEmpty());
+        // Check the known registrations even without a system MIME database.
+        QSet<QString> required{"application/vnd.ms-asf", "audio/matroska", "audio/vnd.wave",
+                               "audio/x-aiff", "audio/x-ape", "audio/x-ms-wma", "audio/x-wavpack",
+                               "video/matroska", "video/vnd.avi"};
         const QMimeDatabase db;
-        QStringList missing;
         for (const QMimeType &type : db.allMimeTypes()) {
             for (const QString &glob : type.globPatterns()) {
                 if (!glob.startsWith("*.") || glob.mid(2).contains('*'))
@@ -392,12 +396,11 @@ private slots:
                 // The type a file manager reports for the name, unless that's
                 // text: by name alone a .ts is a Qt translation, not a stream.
                 const QString reported = db.mimeTypeForFile(name, QMimeDatabase::MatchExtension).name();
-                if (reported.startsWith("text/"))
-                    continue;
-                if (!claimed.contains(reported) && !missing.contains(reported))
-                    missing << reported;
+                if (!reported.startsWith("text/"))
+                    required.insert(reported);
             }
         }
+        QStringList missing = (required - QSet<QString>(claimed.cbegin(), claimed.cend())).values();
         missing.sort();
         QVERIFY2(missing.isEmpty(), qPrintable("not in MimeType: " + missing.join(' ')));
     }
