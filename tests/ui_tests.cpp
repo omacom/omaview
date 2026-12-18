@@ -4,8 +4,10 @@
 
 #include <QDir>
 #include <QFile>
+#include <QImageReader>
 #include <QMediaPlayer>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QVideoFrame>
 #include <QProcess>
 #include <QQmlApplicationEngine>
@@ -651,6 +653,36 @@ private slots:
         QTRY_COMPARE(w->backend->error(), QString("Its format isn't one Omaview can show."));
         QTRY_VERIFY(find<QQuickItem>(w.get(), "error")->isVisible());
         QVERIFY(!w->backend->playerReady());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void aLargePictureOverQtDefaultLimitShows() {
+        bool envPinned = false;
+        qEnvironmentVariableIntValue("QT_IMAGEIO_MAXALLOC", &envPinned);
+        if (envPinned)
+            QSKIP("QT_IMAGEIO_MAXALLOC pins QImageReader::allocationLimit() for this process");
+
+        const int previousLimit = QImageReader::allocationLimit();
+        const auto restore = qScopeGuard([&] { QImageReader::setAllocationLimit(previousLimit); });
+        QImageReader::setAllocationLimit(256);
+
+        const QString large = m_dir.filePath("large-70mp.jpg");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i",
+                                              "color=c=0x224488:s=10000x7000:d=1", "-frames:v", "1", "-q:v", "10",
+                                              large}),
+                 0);
+
+        auto w = open(m_dir.filePath("large-picture"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({large});
+        auto *pictureView = find<QQuickItem>(w.get(), "pictureView");
+        QVERIFY(pictureView);
+        QTRY_VERIFY_WITH_TIMEOUT(pictureView->property("ready").toBool(), 15000);
+        QCOMPARE(pictureView->property("naturalWidth").toInt(), 10000);
+        QCOMPARE(pictureView->property("naturalHeight").toInt(), 7000);
+        QVERIFY2(w->backend->error().isEmpty(), qPrintable(w->backend->error()));
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }

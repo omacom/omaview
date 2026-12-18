@@ -84,4 +84,14 @@ QImage load(const QString &path, int rotation, QString *error) {
     return image;
 }
 
+void raiseAllocationLimit() {
+    // 1 GiB covers ~268 MP 8-bit or ~134 MP 16-bit pictures while still
+    // rejecting multi-gigabyte malformed headers. A valid QT_IMAGEIO_MAXALLOC
+    // still wins: Qt reads it in place of this.
+    constexpr int allocationLimitMb = 1024;
+    const int current = QImageReader::allocationLimit();
+    if (current > 0 && current < allocationLimitMb)
+        QImageReader::setAllocationLimit(allocationLimitMb);
+}
+
 }  // namespace picture
