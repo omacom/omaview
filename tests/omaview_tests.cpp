@@ -1,3 +1,4 @@
+#include <QAudioOutput>
 #include <QDBusConnection>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
@@ -21,7 +22,9 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QtAudio>
 #include <QtTest>
+#include <algorithm>
 
 #include "backend.h"
 #include "cli.h"
@@ -193,6 +196,11 @@ bool ffmpeg(const QString &directory, const QStringList &arguments) {
     return process.waitForFinished(120000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
+float linearVolume(double perceptual) {
+    return QtAudio::convertVolume(float(std::min(perceptual, 1.0)), QtAudio::LogarithmicVolumeScale,
+                                  QtAudio::LinearVolumeScale);
+}
+
 }  // namespace
 
 class OmaviewTests : public QObject {
@@ -200,6 +208,7 @@ class OmaviewTests : public QObject {
 
     QTemporaryDir m_home;
     QString m_clip;
+    QString m_silentClip;
     QString m_picture;
 
 private slots:
@@ -221,6 +230,13 @@ private slots:
                                        "language=eng", "-metadata:s:s:0", "language=eng", "-metadata:s:s:1",
                                        "language=dan", "clip.mkv"}));
         m_clip = m_home.filePath("clip.mkv");
+        // Ten seconds with a silent audio track so seek-fade tests exercise a
+        // real QAudioOutput without making sound on a desktop.
+        QVERIFY(ffmpeg(m_home.path(), {"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10:duration=10", "-f", "lavfi",
+                                       "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-t", "10", "-c:v",
+                                       "libx264", "-preset", "ultrafast", "-g", "10", "-pix_fmt", "yuv420p", "-c:a",
+                                       "aac", "silent.mkv"}));
+        m_silentClip = m_home.filePath("silent.mkv");
         // A photo taken upright on a camera held on its side, beside a clip
         // from the same day, as a phone's camera folder has them.
         QVERIFY(QDir(m_home.path()).mkpath("photos"));
@@ -839,6 +855,392 @@ private slots:
         QVERIFY(backend.previous());
         QCOMPARE(backend.fileName(), QString("clip.mkv"));
         backend.close();
+    }
+
+    // Seek audio micro-fade
+
+    void seekDoesNotFadeWhenSilent() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            backend.open({m_silentClip});
+            QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+            QSignalSpy seeked(&backend, &Backend::seeked);
+            backend.seek(4000);
+            QVERIFY(!backend.seekFadeActive());
+            QCOMPARE(backend.seekGain(), 1.0);
+            QCOMPARE(backend.position(), qint64(4000));
+            QCOMPARE(seeked.count(), 1);
+            QCOMPARE(seeked.first().first().toLongLong(), qint64(4000));
+            backend.close();
+        }
+
+        options.positionsPath = state.filePath("positions-audio.json");
+        options.audio = true;
+        Backend backend(options);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+        QVERIFY(backend.audioOutput() != nullptr);
+
+        // Paused: synchronous seek with no fade.
+        backend.pause();
+        QTRY_VERIFY(!backend.playing());
+        QSignalSpy volumeSpy(backend.audioOutput(), &QAudioOutput::volumeChanged);
+        backend.seek(3000);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QCOMPARE(backend.position(), qint64(3000));
+        QVERIFY(volumeSpy.isEmpty());
+
+        // Muted while playing: synchronous seek with no fade.
+        backend.play();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+        backend.toggleMute();
+        QVERIFY(backend.muted());
+        volumeSpy.clear();
+        backend.seek(5000);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QCOMPARE(backend.position(), qint64(5000));
+        QVERIFY(volumeSpy.isEmpty());
+
+        // Zero volume while playing and unmuted: synchronous seek with no fade.
+        backend.toggleMute();
+        backend.setVolume(0.0);
+        QVERIFY(!backend.muted());
+        volumeSpy.clear();
+        backend.seek(2000);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QCOMPARE(backend.position(), qint64(2000));
+        QVERIFY(volumeSpy.isEmpty());
+
+        // A video without an audio track seeks immediately even with audio enabled.
+        const QString videoOnly = state.filePath("video-only.mkv");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-i", m_silentClip, "-an", "-c:v", "copy", videoOnly}), 0);
+        backend.setVolume(0.8);
+        backend.open({videoOnly});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable(), 10000);
+        QVERIFY(!backend.player()->hasAudio());
+        backend.seek(4000);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.player()->position(), qint64(4000));
+        backend.close();
+    }
+
+    void seekFadesOutSeeksAndFadesIn() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = true;
+        options.previews = false;
+        Backend backend(options);
+        backend.setVolume(0.8);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+        QVERIFY(backend.audioOutput() != nullptr);
+        const float expected = linearVolume(0.8);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+
+        QSignalSpy volumeSpy(backend.audioOutput(), &QAudioOutput::volumeChanged);
+        QSignalSpy seekedSpy(&backend, &Backend::seeked);
+        backend.seek(5000);
+        // Position and MPRIS Seeked update immediately without waiting for the fade.
+        QCOMPARE(backend.position(), qint64(5000));
+        QCOMPARE(seekedSpy.count(), 1);
+        QCOMPARE(seekedSpy.first().first().toLongLong(), qint64(5000));
+        QVERIFY(backend.seekFadeActive());
+
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.seekFadeActive(), 2000);
+        QCOMPARE(backend.seekGain(), 1.0);
+        QCOMPARE(backend.volume(), 0.8);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+
+        int zeroIndex = -1;
+        QList<float> samples;
+        for (int i = 0; i < volumeSpy.size(); ++i) {
+            const float v = volumeSpy.at(i).first().toFloat();
+            samples << v;
+            if (zeroIndex < 0 && v <= 1e-5f)
+                zeroIndex = i;
+        }
+        QVERIFY2(zeroIndex >= 0, "seek fade never reached 0.0 volume");
+        QVERIFY2(zeroIndex + 1 < samples.size(), "seek fade never ramped back up after 0.0");
+        for (int i = 1; i <= zeroIndex; ++i)
+            QVERIFY(samples.at(i) <= samples.at(i - 1) + 1e-5f);
+        for (int i = zeroIndex + 1; i < samples.size(); ++i)
+            QVERIFY(samples.at(i) >= samples.at(i - 1) - 1e-5f);
+        QVERIFY(qAbs(samples.last() - expected) < 1e-4f);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.player()->position() >= 4000, 2000);
+        backend.close();
+    }
+
+    void rapidSeeksCoalesceAndReSeekDuringFadeIn() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = true;
+        options.previews = false;
+        Backend backend(options);
+        backend.setVolume(0.8);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+        const float expected = linearVolume(0.8);
+
+        // Rapid seeks during fade-out coalesce to the latest target in one cycle.
+        QSignalSpy volumeSpy(backend.audioOutput(), &QAudioOutput::volumeChanged);
+        backend.seek(2000);
+        backend.seek(4000);
+        backend.seek(7000);
+        QCOMPARE(backend.position(), qint64(7000));
+        QVERIFY(backend.seekFadeActive());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.seekFadeActive(), 2000);
+        QCOMPARE(backend.seekGain(), 1.0);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.player()->position() >= 6000, 2000);
+        int zeroCount = 0;
+        for (const QList<QVariant> &args : volumeSpy)
+            if (args.first().toFloat() <= 1e-5f)
+                ++zeroCount;
+        QCOMPARE(zeroCount, 1);
+
+        // A new seek arriving during fade-in ramps down from the current level
+        // without jumping back up to full volume first.
+        bool sawZero = false, reSought = false, sawSecondZero = false, jumpedUp = false;
+        float levelAtReSeek = -1.0f;
+        auto conn = connect(backend.audioOutput(), &QAudioOutput::volumeChanged, this, [&](float v) {
+            if (v <= 1e-5f) {
+                if (!sawZero)
+                    sawZero = true;
+                else if (reSought)
+                    sawSecondZero = true;
+                return;
+            }
+            if (sawZero && !reSought && v < expected * 0.99f) {
+                reSought = true;
+                levelAtReSeek = v;
+                backend.seek(2000);
+                return;
+            }
+            if (reSought && !sawSecondZero && v > levelAtReSeek + 1e-5f)
+                jumpedUp = true;
+        });
+        backend.seek(5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.seekFadeActive(), 2000);
+        disconnect(conn);
+        QCOMPARE(backend.seekGain(), 1.0);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+        QVERIFY(reSought);
+        QVERIFY(!jumpedUp);
+        QVERIFY(sawSecondZero);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.player()->position() <= 3500, 2000);
+        backend.close();
+    }
+
+    void backwardSeekDuringFadeOutNearEndOfMedia() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = true;
+        options.previews = false;
+        Backend backend(options);
+        backend.setVolume(0.8);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+        const float expected = linearVolume(0.8);
+
+        // Position near the end while paused so playback starts just shy of EOF
+        // and hits EndOfMedia during the 54 ms fade-out/pre-zero window.
+        const qint64 duration = backend.duration();
+        const qint64 nearEnd = std::max<qint64>(0, duration - 25);
+        backend.pause();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.playing(), 2000);
+        backend.seek(nearEnd);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.player()->position(), nearEnd, 2000);
+        QTest::qWait(50);
+
+        QSignalSpy statusChanges(backend.player(), &QMediaPlayer::mediaStatusChanged);
+        QSignalSpy playbackChanges(backend.player(), &QMediaPlayer::playbackStateChanged);
+        backend.play();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 2000);
+        backend.seek(1000);
+        QVERIFY(backend.seekFadeActive());
+
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.seekFadeActive(), 2000);
+        QTest::qWait(150);
+        const bool reachedEnd = std::any_of(statusChanges.cbegin(), statusChanges.cend(), [](const QList<QVariant> &change) {
+            return change.first().value<QMediaPlayer::MediaStatus>() == QMediaPlayer::EndOfMedia;
+        }) || std::any_of(playbackChanges.cbegin(), playbackChanges.cend(), [](const QList<QVariant> &change) {
+            return change.first().value<QMediaPlayer::PlaybackState>() == QMediaPlayer::StoppedState;
+        });
+        QVERIFY(reachedEnd);
+        QVERIFY(!backend.ended());
+        QVERIFY(backend.playing());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.player()->position() < duration - 2000, 2000);
+        backend.close();
+    }
+
+    void volumeAndMuteChangesDuringSeekFade() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = true;
+        options.previews = false;
+        Backend backend(options);
+        backend.setVolume(0.8);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+        const float initialLinear = linearVolume(0.8);
+        const float updatedLinear = linearVolume(0.4);
+
+        // Changing volume during a fade preserves the user's new volume while
+        // still scaling the output by the active seek gain.
+        bool changed = false;
+        double gainAtChange = 1.0;
+        float outputAtChange = 1.0f;
+        auto volumeConn = connect(backend.audioOutput(), &QAudioOutput::volumeChanged, this, [&](float v) {
+            if (!changed && v < initialLinear - 1e-4f) {
+                changed = true;
+                gainAtChange = backend.seekGain();
+                backend.setVolume(0.4);
+                outputAtChange = backend.audioOutput()->volume();
+            }
+        });
+        backend.seek(5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.seekFadeActive(), 2000);
+        disconnect(volumeConn);
+        QVERIFY(changed);
+        QVERIFY(gainAtChange < 1.0);
+        QVERIFY(outputAtChange < updatedLinear);
+        QVERIFY(qAbs(outputAtChange - updatedLinear * float(gainAtChange)) < 1e-4f);
+        QCOMPARE(backend.volume(), 0.4);
+        QCOMPARE(backend.seekGain(), 1.0);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - updatedLinear) < 1e-4f);
+
+        // Muting during a fade keeps audio muted and restores seekGain to 1.0.
+        bool mutedDuringFade = false;
+        auto muteConn = connect(backend.audioOutput(), &QAudioOutput::volumeChanged, this, [&](float v) {
+            if (!mutedDuringFade && v < updatedLinear - 1e-4f) {
+                mutedDuringFade = true;
+                backend.toggleMute();
+            }
+        });
+        backend.seek(2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.seekFadeActive(), 2000);
+        disconnect(muteConn);
+        QVERIFY(mutedDuringFade);
+        QVERIFY(backend.muted());
+        QVERIFY(backend.audioOutput()->isMuted());
+        QCOMPARE(backend.volume(), 0.4);
+        QCOMPARE(backend.seekGain(), 1.0);
+        backend.toggleMute();
+        QVERIFY(!backend.audioOutput()->isMuted());
+        QVERIFY(qAbs(backend.audioOutput()->volume() - updatedLinear) < 1e-4f);
+        backend.close();
+    }
+
+    void pauseStopAndLoadCancelSeekFade() {
+        QTemporaryDir state;
+        const QString secondClip = state.filePath("silent-2.mkv");
+        QVERIFY(QFile::copy(m_silentClip, secondClip));
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = true;
+        options.previews = false;
+        Backend backend(options);
+        backend.setVolume(0.8);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable() && backend.duration() > 0, 10000);
+        const float expected = linearVolume(0.8);
+
+        // Pausing mid-fade cancels the fade, restores gain, and commits the seek.
+        bool pausedMidFade = false;
+        auto pauseConn = connect(backend.audioOutput(), &QAudioOutput::volumeChanged, this, [&](float v) {
+            if (!pausedMidFade && v < expected - 1e-4f) {
+                pausedMidFade = true;
+                backend.pause();
+            }
+        });
+        backend.seek(6000);
+        QTRY_VERIFY_WITH_TIMEOUT(pausedMidFade, 2000);
+        disconnect(pauseConn);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QVERIFY(!backend.playing());
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+        QVERIFY(qAbs(backend.position() - 6000) <= 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.player()->position() >= 5000, 2000);
+
+        // Stopping mid-fade cancels the pending seek and restores gain.
+        backend.play();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+        bool stoppedMidFade = false;
+        auto stopConn = connect(backend.audioOutput(), &QAudioOutput::volumeChanged, this, [&](float v) {
+            if (!stoppedMidFade && v < expected - 1e-4f) {
+                stoppedMidFade = true;
+                backend.stop();
+            }
+        });
+        backend.seek(7000);
+        QTRY_VERIFY_WITH_TIMEOUT(stoppedMidFade, 2000);
+        disconnect(stopConn);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QCOMPARE(backend.position(), qint64(0));
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+        QTest::qWait(120);
+        QCOMPARE(backend.position(), qint64(0));
+
+        // Loading a new file mid-fade cancels the pending seek without seeking
+        // the new file, and restores gain to 1.0.
+        backend.play();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+        bool loadedMidFade = false;
+        auto loadConn = connect(backend.audioOutput(), &QAudioOutput::volumeChanged, this, [&](float v) {
+            if (!loadedMidFade && v < expected - 1e-4f) {
+                loadedMidFade = true;
+                backend.open({secondClip});
+            }
+        });
+        backend.seek(8000);
+        QTRY_VERIFY_WITH_TIMEOUT(loadedMidFade, 2000);
+        disconnect(loadConn);
+        QVERIFY(!backend.seekFadeActive());
+        QCOMPARE(backend.seekGain(), 1.0);
+        QVERIFY(qAbs(backend.audioOutput()->volume() - expected) < 1e-4f);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.fileName() == QString("silent-2.mkv"), 10000);
+        QTest::qWait(120);
+        QVERIFY(backend.position() < 3000);
+        QCOMPARE(backend.seekGain(), 1.0);
+        backend.close();
+    }
+
+    void closeDuringPendingSeekDoesNotRestartPlayback() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = true;
+        options.previews = false;
+        Backend backend(options);
+        backend.setVolume(0.8);
+        backend.open({m_silentClip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.seekable(), 10000);
+
+        QSignalSpy playbackChanges(backend.player(), &QMediaPlayer::playbackStateChanged);
+        backend.seek(6000);
+        QVERIFY(backend.seekFadeActive());
+        backend.close();
+
+        QCOMPARE(backend.player()->playbackState(), QMediaPlayer::StoppedState);
+        for (const auto &change : playbackChanges)
+            QVERIFY(change.first().value<QMediaPlayer::PlaybackState>() != QMediaPlayer::PlayingState);
+        QVERIFY(!backend.seekFadeActive());
     }
 
     void mprisAnswersOnItsOwnName() {

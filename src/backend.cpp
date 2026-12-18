@@ -79,6 +79,17 @@ QString join(const QStringList &parts) {
     return kept.join(QStringLiteral(" · "));
 }
 
+// Micro-fade around seeks while audio is playing, masking the click when Qt
+// Multimedia's FFmpeg backend tears down and recreates its audio stream.
+// The pre-zero drain gives PipeWire/PulseAudio's quantum time to play out at
+// 0.0 before Qt disconnects the stream.
+constexpr int seekFadeStepMs = 2;
+constexpr qint64 seekFadeOutMs = 30;
+constexpr qint64 seekPreZeroMs = 24;
+constexpr qint64 seekHoldMinMs = 40;
+constexpr qint64 seekHoldMaxMs = 55;
+constexpr qint64 seekFadeInMs = 30;
+
 }  // namespace
 
 Backend::Backend(QObject *parent) : Backend(Options{}, parent) {}
@@ -147,6 +158,9 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    m_seekFadeTimer.setTimerType(Qt::PreciseTimer);
+    m_seekFadeTimer.setInterval(seekFadeStepMs);
+    connect(&m_seekFadeTimer, &QTimer::timeout, this, &Backend::onSeekFadeTick);
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -194,6 +208,9 @@ Backend::~Backend() {
     m_previews.cancel();
     if (m_cancel)
         *m_cancel = true;
+    m_seekFadeTimer.stop();
+    m_seekFade = SeekFade::Idle;
+    m_pendingSeek = -1;
     m_boostTimer.stop();
     m_boostTimeout.stop();
     m_boostProcess.disconnect();
@@ -365,6 +382,15 @@ void Backend::ensurePlayer() {
     });
 
     connect(m_player, &QMediaPlayer::playbackStateChanged, this, [this] {
+        if (!playing()) {
+            if (m_seekFade != SeekFade::Idle && resumePendingSeekAfterEnd()) {
+                m_resumedSeekFromEnd = true;
+            } else {
+                m_resumedSeekFromEnd = false;
+                if (m_seekFade != SeekFade::Idle)
+                    cancelSeekFade();
+            }
+        }
         if (playing() && m_heldBehindGrid) {
             m_heldBehindGrid = false;
             m_previewsWanted = m_options.previews && m_loaded;
@@ -381,6 +407,21 @@ void Backend::ensurePlayer() {
     connect(m_player, &QMediaPlayer::positionChanged, this, [this](qint64 ms) {
         if (m_ended && m_player->mediaStatus() == QMediaPlayer::EndOfMedia)
             return;
+        if (m_seekFade == SeekFade::FadeOut || m_seekFade == SeekFade::PreZero)
+            return;
+        if (m_seekFade == SeekFade::Hold) {
+            if (m_pendingSeek >= 0 || m_issuingSeek)
+                return;
+            // Ignore queued pre-seek updates from the decoder thread; once a
+            // position at the new target arrives, the seek has settled.
+            const bool atTarget = m_lastCommittedSeek >= 0
+                                  && (std::abs(ms - m_lastCommittedSeek) <= 100
+                                      || (m_seekOriginPos >= 0
+                                          && std::abs(ms - m_lastCommittedSeek) < std::abs(ms - m_seekOriginPos)));
+            if (!atTarget)
+                return;
+            m_seekHoldSettled = true;
+        }
         m_position = ms;
         emit positionChanged();
         updateSubtitleText();
@@ -514,6 +555,8 @@ void Backend::openDialog() {
 // What the last file left behind, cleared before the next one, whatever it
 // is.
 void Backend::resetFile() {
+    cancelSeekFade();
+    m_resumedSeekFromEnd = false;
     m_previews.cancel();
     m_previewTimer.stop();
     m_previewsWanted = false;
@@ -759,6 +802,8 @@ QString Backend::error() const {
 
 void Backend::onStatus() {
     const auto status = m_player->mediaStatus();
+    if (status != QMediaPlayer::EndOfMedia && !m_issuingSeek)
+        m_resumedSeekFromEnd = false;
     if (status == QMediaPlayer::LoadedMedia || status == QMediaPlayer::BufferedMedia) {
         if (!m_loaded) {
             m_loaded = true;
@@ -791,11 +836,17 @@ void Backend::onStatus() {
                 m_previewTimer.start();
         }
     } else if (status == QMediaPlayer::EndOfMedia) {
+        if (resumePendingSeekAfterEnd())
+            return;
+        if (std::exchange(m_resumedSeekFromEnd, false) || m_issuingSeek)
+            return;
+        cancelSeekFade();
         m_ended = true;
         m_position = m_duration;
         emit positionChanged();
         rememberPosition();
     } else if (status == QMediaPlayer::InvalidMedia) {
+        cancelSeekFade();
         if (m_problem == Problem::None)
             setError(Problem::Unplayable);
     }
@@ -1209,13 +1260,20 @@ void Backend::buildPictureInfo(Row row) {
     row(tr("Exposure"), join(exposure));
 }
 
-void Backend::applyVolume() {
+void Backend::applyOutputVolume() {
     if (!m_audio)
         return;
     // Steps that sound even: the slider is perceptual, the output linear.
-    m_audio->setVolume(float(QtAudio::convertVolume(std::min(m_volume, 1.0), QtAudio::LogarithmicVolumeScale,
-                                                    QtAudio::LinearVolumeScale)));
+    const float target = QtAudio::convertVolume(float(std::min(m_volume, 1.0)), QtAudio::LogarithmicVolumeScale,
+                                                QtAudio::LinearVolumeScale);
+    m_audio->setVolume(float(target * m_seekGain));
+}
+
+void Backend::applyVolume() {
+    if (!m_audio)
+        return;
     m_audio->setMuted(m_muted);
+    applyOutputVolume();
     if (m_volume > 1.0 || m_boosted)
         m_boostTimer.start(250);
 }
@@ -1267,8 +1325,18 @@ void Backend::play() {
 }
 
 void Backend::pause() {
-    if (m_player)
-        m_player->pause();
+    if (!m_player)
+        return;
+    // Pause before committing a queued seek so audio stays quiet across the
+    // jump while the player still lands at the requested position.
+    const qint64 pending = std::exchange(m_pendingSeek, -1);
+    m_player->pause();
+    cancelSeekFade();
+    if (pending >= 0 && m_seekable) {
+        m_issuingSeek = true;
+        m_player->setPosition(pending);
+        m_issuingSeek = false;
+    }
 }
 
 void Backend::stop() {
@@ -1277,6 +1345,7 @@ void Backend::stop() {
     rememberPosition();
     m_stopped = true;
     m_player->pause();
+    cancelSeekFade();
     setPosition(0);
     emit playingChanged();
 }
@@ -1290,12 +1359,136 @@ void Backend::setPosition(qint64 ms) {
         m_ended = false;
         emit statusChanged();
     }
-    m_player->setPosition(ms);
+    const bool shouldFade = playing() && m_audio && m_player->hasAudio() && !m_muted && m_volume > 0.0;
+    if (!shouldFade) {
+        cancelSeekFade();
+        m_player->setPosition(ms);
+    } else if (m_seekFade == SeekFade::Idle) {
+        m_seekOriginPos = m_position;
+        m_pendingSeek = ms;
+        m_seekFade = SeekFade::FadeOut;
+        m_seekFadeFrom = m_seekGain;
+        m_seekFadeDurationMs = seekFadeOutMs;
+        m_seekFadeClock.start();
+        m_seekFadeTimer.start();
+    } else if (m_seekFade == SeekFade::FadeOut || m_seekFade == SeekFade::PreZero) {
+        m_pendingSeek = ms;
+    } else if (m_seekFade == SeekFade::Hold) {
+        m_pendingSeek = ms;
+        m_seekHoldSettled = false;
+        m_seekFadeClock.restart();
+    } else {
+        // Interrupted during fade-in: ramp back down from the current level.
+        m_seekOriginPos = m_position;
+        m_pendingSeek = ms;
+        if (m_seekGain <= 0.0) {
+            m_seekFade = SeekFade::Hold;
+            m_seekHoldSettled = false;
+            m_seekFadeClock.restart();
+        } else {
+            m_seekFade = SeekFade::FadeOut;
+            m_seekFadeFrom = m_seekGain;
+            m_seekFadeDurationMs = std::max<qint64>(seekFadeStepMs, qRound64(seekFadeOutMs * m_seekFadeFrom));
+            m_seekFadeClock.restart();
+        }
+    }
     m_position = ms;
     emit positionChanged();
     emit seeked(ms);
     updateSubtitleText();
     updateChapter();
+}
+
+void Backend::commitPendingSeek() {
+    const qint64 target = std::exchange(m_pendingSeek, -1);
+    m_seekFade = SeekFade::Hold;
+    m_seekHoldSettled = false;
+    m_seekFadeClock.restart();
+    if (target < 0 || !m_player || !m_seekable)
+        return;
+    m_lastCommittedSeek = target;
+    m_issuingSeek = true;
+    m_player->setPosition(target);
+    m_issuingSeek = false;
+}
+
+bool Backend::resumePendingSeekAfterEnd() {
+    if (!m_player || m_stopped || m_pendingSeek < 0 || !m_seekable
+        || (m_duration > 0 && m_pendingSeek >= m_duration))
+        return false;
+    const qint64 pending = std::exchange(m_pendingSeek, -1);
+    cancelSeekFade();
+    if (m_ended) {
+        m_ended = false;
+        emit statusChanged();
+    }
+    m_position = pending;
+    emit positionChanged();
+    m_issuingSeek = true;
+    m_player->setPosition(pending);
+    m_issuingSeek = false;
+    m_player->play();
+    return true;
+}
+
+void Backend::onSeekFadeTick() {
+    if (!m_player || !playing()) {
+        cancelSeekFade();
+        return;
+    }
+    const qint64 elapsed = m_seekFadeClock.elapsed();
+    switch (m_seekFade) {
+    case SeekFade::Idle:
+        m_seekFadeTimer.stop();
+        return;
+    case SeekFade::FadeOut:
+        if (elapsed >= m_seekFadeDurationMs) {
+            m_seekGain = 0.0;
+            m_seekFade = SeekFade::PreZero;
+            m_seekFadeClock.restart();
+            applyOutputVolume();
+            return;
+        }
+        m_seekGain = std::clamp(m_seekFadeFrom * (1.0 - double(elapsed) / double(m_seekFadeDurationMs)), 0.0, 1.0);
+        applyOutputVolume();
+        return;
+    case SeekFade::PreZero:
+        if (elapsed >= seekPreZeroMs)
+            commitPendingSeek();
+        return;
+    case SeekFade::Hold:
+        if (m_pendingSeek >= 0) {
+            commitPendingSeek();
+            return;
+        }
+        if (elapsed >= seekHoldMaxMs || (m_seekHoldSettled && elapsed >= seekHoldMinMs)) {
+            m_seekFade = SeekFade::FadeIn;
+            m_seekFadeClock.restart();
+        }
+        return;
+    case SeekFade::FadeIn:
+        if (elapsed >= seekFadeInMs) {
+            cancelSeekFade();
+            return;
+        }
+        m_seekGain = std::clamp(double(elapsed) / double(seekFadeInMs), 0.0, 1.0);
+        applyOutputVolume();
+        return;
+    }
+}
+
+void Backend::cancelSeekFade() {
+    const bool active = m_seekFade != SeekFade::Idle || m_pendingSeek >= 0 || m_seekGain != 1.0;
+    m_seekFadeTimer.stop();
+    m_seekFade = SeekFade::Idle;
+    m_pendingSeek = -1;
+    m_seekHoldSettled = false;
+    m_seekOriginPos = -1;
+    m_lastCommittedSeek = -1;
+    if (active) {
+        m_seekGain = 1.0;
+        applyOutputVolume();
+    }
 }
 
 void Backend::seek(qint64 ms) {
@@ -1677,6 +1870,7 @@ void Backend::close() {
     m_previewTimer.stop();
     if (m_cancel)
         *m_cancel = true;
+    cancelSeekFade();
     if (m_player)
         m_player->stop();
     flush();

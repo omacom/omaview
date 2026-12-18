@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QMutex>
@@ -224,6 +225,12 @@ public:
         return m_frame;
     }
 
+    // Exposed for tests inspecting the seek micro-fade.
+    double seekGain() const { return m_seekGain; }
+    bool seekFadeActive() const { return m_seekFade != SeekFade::Idle; }
+    QAudioOutput *audioOutput() const { return m_audio; }
+    QMediaPlayer *player() const { return m_player; }
+
 signals:
     void playerReadyChanged();
     void mediaChanged();
@@ -302,6 +309,11 @@ private:
     template <typename Row>
     void buildPictureInfo(Row row);
     void applyVolume();
+    void applyOutputVolume();
+    void commitPendingSeek();
+    bool resumePendingSeekAfterEnd();
+    void onSeekFadeTick();
+    void cancelSeekFade();
     // Opens what open() found, a folder's files already listed.
     void openItems(const QStringList &items, bool folder);
     void applyBoost();
@@ -366,6 +378,19 @@ private:
     QProcess m_boostProcess;
     QTimer m_boostTimeout;
     QTimer m_boostTimer;
+    enum class SeekFade { Idle, FadeOut, PreZero, Hold, FadeIn };
+    SeekFade m_seekFade = SeekFade::Idle;
+    QTimer m_seekFadeTimer;
+    QElapsedTimer m_seekFadeClock;
+    double m_seekGain = 1.0;
+    double m_seekFadeFrom = 1.0;
+    qint64 m_seekFadeDurationMs = 0;
+    qint64 m_pendingSeek = -1;
+    qint64 m_seekOriginPos = -1;
+    qint64 m_lastCommittedSeek = -1;
+    bool m_seekHoldSettled = false;
+    bool m_issuingSeek = false;
+    bool m_resumedSeekFromEnd = false;
     bool m_looping = false;
     bool m_holdPlayback = false;
     bool m_heldBehindGrid = false;
