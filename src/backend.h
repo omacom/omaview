@@ -5,6 +5,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QSize>
 #include <QStringList>
@@ -414,3 +415,10 @@ private:
     QUrl m_previewSource;
     frames::PreviewLayout m_previewLayout;
 };
+
+// Sets QT_FFMPEG_DECODING_HW_DEVICE_TYPES before the first QMediaPlayer caches
+// it, unless the user already set it (even to an empty string).
+bool configureDecodingHwDevices();
+// Environment for external tools launched from Omaview: strips our default
+// QT_FFMPEG_DECODING_HW_DEVICE_TYPES while keeping any value the user set.
+QProcessEnvironment childProcessEnvironment();
