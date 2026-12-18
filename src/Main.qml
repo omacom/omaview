@@ -165,11 +165,20 @@ ApplicationWindow {
         width = w
         height = h
     }
+    // Qt knows the window's output once it's mapped. Before that, Hyprland
+    // opens it on the focused output.
+    function area() {
+        const a = backend.screenArea(visible ? Screen.name : "")
+        if (a.width > 0 && a.height > 0)
+            return a
+        const w = Screen.desktopAvailableWidth, h = Screen.desktopAvailableHeight
+        return Qt.size(Math.min(Screen.width, w), Math.min(Screen.height, h))
+    }
     function sizeTo(naturalWidth, naturalHeight) {
         sized = true
         if (managed)
             return
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const screen = area(), maxWidth = screen.width * 0.8, maxHeight = screen.height * 0.8
         const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight)
         ask(Math.max(minimumWidth, Math.round(naturalWidth * scale)),
             Math.max(minimumHeight, Math.round(naturalHeight * scale)))
@@ -207,7 +216,7 @@ ApplicationWindow {
         sized = true
         if (managed)
             return
-        const side = Math.max(minimumHeight, Math.min(520, Screen.desktopAvailableHeight * 0.6))
+        const side = Math.max(minimumHeight, Math.min(520, area().height * 0.6))
         ask(side, side)
     }
     // A folder's grid opens as wide as its tiles, up to as many as fit across
@@ -218,7 +227,7 @@ ApplicationWindow {
         if (fullscreen || managed)
             return
         const gap = 8, tile = gridTileSize
-        const maxWidth = Screen.desktopAvailableWidth * 0.8, maxHeight = Screen.desktopAvailableHeight * 0.8
+        const screen = area(), maxWidth = screen.width * 0.8, maxHeight = screen.height * 0.8
         const fit = Math.max(1, Math.floor((maxWidth - gap) / (tile + gap)))
         const columns = Math.min(fit, Math.max(1, backend.playlistCount))
         const wide = Math.max(minimumWidth, gap + columns * (tile + gap))
