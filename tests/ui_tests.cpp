@@ -7,6 +7,7 @@
 #include <QMediaPlayer>
 #include <QPainter>
 #include <QVideoFrame>
+#include <QVideoSink>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -193,6 +194,49 @@ private slots:
         QVERIFY(makeClip(m_dir.path(), "b-pines.mkv", 3));
         m_clip = m_dir.filePath("a-coast.mkv");
         m_second = m_dir.filePath("b-pines.mkv");
+    }
+
+    void videoOutputFollowsFrameColours() {
+        auto w = open(m_dir.filePath("video-colours"));
+        // Create the player without a decoder feeding frames into our test.
+        w->backend->open({m_dir.filePath("missing.mp4")});
+        auto *input = w->backend->findChild<QVideoSink *>();
+        QVERIFY(input);
+        auto output = [&] {
+            auto *video = findItem(w->window->contentItem(), "video");
+            return video ? video->property("videoSink").value<QVideoSink *>() : nullptr;
+        };
+        QVERIFY(output());
+        using Format = QVideoFrameFormat;
+        Format format({64, 32}, Format::Format_NV12);
+        format.setColorSpace(Format::ColorSpace_BT709);
+        format.setColorRange(Format::ColorRange_Video);
+        format.setColorTransfer(Format::ColorTransfer_BT709);
+        input->setVideoFrame(QVideoFrame(format));
+        // A preview in a different pixel format does not clear the first shader.
+        input->setVideoFrame(QVideoFrame(Format({64, 32}, Format::Format_YUV420P)));
+        for (int i = 0; i < 4; ++i) {
+            QPointer<QVideoSink> old = output();
+            if (i == 0)
+                format.setColorSpace(Format::ColorSpace_BT601);
+            else if (i == 1)
+                format.setColorRange(Format::ColorRange_Full);
+            else if (i == 2)
+                format.setColorTransfer(Format::ColorTransfer_STD_B67);
+            else
+                format.setMaxLuminance(1000);
+            input->setVideoFrame(QVideoFrame(format));
+            // A second frame can arrive before the Loader runs.
+            const QVideoFrame latest(format);
+            input->setVideoFrame(latest);
+            QTRY_VERIFY(output() && output() != old && output()->videoFrame() == latest);
+            QTRY_VERIFY(!old);
+            const QVideoFrame next(format);
+            input->setVideoFrame(next);
+            QCOMPARE(output()->videoFrame(), next);
+        }
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
     }
 
     void emptyWindowSaysWhatToDo() {
