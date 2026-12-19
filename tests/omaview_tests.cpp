@@ -570,6 +570,42 @@ private slots:
         backend.close();
     }
 
+    void pixelatedSamplingPersists() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            QVERIFY(!backend.pixelated());
+            QSignalSpy changed(&backend, &Backend::pixelatedChanged);
+            QSignalSpy notices(&backend, &Backend::notice);
+
+            backend.togglePixelated();
+            QVERIFY(backend.pixelated());
+            QCOMPARE(changed.size(), 1);
+            QCOMPARE(notices.size(), 1);
+            QCOMPARE(notices.last().first().toString(), QString("Pixelated sampling"));
+            backend.close();
+        }
+        QVERIFY(Positions(options.positionsPath).preferences().value("pixelated").toBool());
+        {
+            Backend backend(options);
+            QVERIFY(backend.pixelated());
+            QSignalSpy notices(&backend, &Backend::notice);
+            backend.togglePixelated();
+            QVERIFY(!backend.pixelated());
+            QCOMPARE(notices.size(), 1);
+            QCOMPARE(notices.last().first().toString(), QString("Smooth sampling"));
+            backend.close();
+        }
+        QVERIFY(!Positions(options.positionsPath).preferences().value("pixelated").toBool());
+        Backend reloaded(options);
+        QVERIFY(!reloaded.pixelated());
+        reloaded.close();
+    }
+
     void theTrashTakesAFileAndGivesItBack() {
         // A home of its own on the same disk as the files, so the Trash used
         // is a temporary one and never the desktop's.

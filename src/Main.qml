@@ -53,6 +53,7 @@ ApplicationWindow {
         { keys: "1", action: qsTr("Actual size") },
         { keys: "← → ↑ ↓", action: qsTr("Move around, zoomed in") },
         { keys: "R  Shift+R", action: qsTr("Turn right or left") },
+        { keys: "S", action: qsTr("Smooth or pixelated") },
         { keys: "Space", action: qsTr("Pause or play an animation") },
         { keys: "Ctrl+P", action: qsTr("Print") },
         { keys: "E", action: qsTr("Edit in Omasnap") }
@@ -354,6 +355,7 @@ ApplicationWindow {
     // R turns a picture, and loops a video or a song.
     Shortcut { sequence: "R"; enabled: backend.hasMedia; onActivated: win.picture ? backend.rotate(90) : backend.toggleLoop() }
     Shortcut { sequence: "Shift+R"; enabled: win.picture; onActivated: backend.rotate(-90) }
+    Shortcut { sequence: "S"; enabled: win.picture && !win.gridShown; onActivated: backend.togglePixelated() }
     Shortcut { sequence: ","; enabled: win.playable; onActivated: { backend.stepFrame(-1) } }
     Shortcut { sequence: "."; enabled: win.playable; onActivated: { backend.stepFrame(1) } }
     Shortcut {
@@ -471,6 +473,7 @@ ApplicationWindow {
             animated: backend.animated
             vector: backend.vector
             transparent: backend.transparent
+            pixelated: backend.pixelated
             vectorSize: backend.pictureSize
             turn: backend.rotation
             onZoomChanged: win.poke()

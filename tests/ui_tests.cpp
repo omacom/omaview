@@ -625,6 +625,128 @@ private slots:
         close(w);
     }
 
+    void pictureSamplingTogglesWithShortcut() {
+        const QString folder = m_dir.filePath("sampling");
+        QVERIFY(QDir().mkpath(folder));
+        QImage sprite(16, 16, QImage::Format_RGB32);
+        sprite.fill(Qt::red);
+        const QString png = folder + "/1-sprite.png";
+        QVERIFY(sprite.save(png));
+        const QString svg = folder + "/2-mark.svg";
+        QVERIFY(write(svg, "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'>"
+                           "<rect width='32' height='32' fill='#e5c07b'/></svg>"));
+        const QString gif = folder + "/3-blink.gif";
+        QVERIFY(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i",
+                                             "testsrc=size=120x90:rate=10:duration=1", gif}) == 0);
+
+        auto w = open(m_dir.filePath("sampling-state"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+        // On a video, the picture-only shortcut does nothing.
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
+        QSignalSpy notices(w->backend.get(), &Backend::notice);
+        QTest::keyClick(w->window, Qt::Key_S);
+        QVERIFY(!w->backend->pixelated());
+        QCOMPARE(notices.size(), 0);
+
+        // On a raster picture, S toggles smooth/mipmap and shows a notice.
+        w->backend->open({png});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_COMPARE_WITH_TIMEOUT(view->property("source").toUrl(), QUrl::fromLocalFile(png), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        auto *image = view->property("image").value<QQuickItem *>();
+        QVERIFY(image);
+        QVERIFY(!w->backend->pixelated());
+        QVERIFY(image->smooth());
+        QVERIFY(image->property("mipmap").toBool());
+
+        QTest::keyClick(w->window, Qt::Key_S);
+        QVERIFY(w->backend->pixelated());
+        QVERIFY(!image->smooth());
+        QVERIFY(!image->property("mipmap").toBool());
+        QCOMPARE(notices.size(), 1);
+        QCOMPARE(notices.last().first().toString(), QString("Pixelated sampling"));
+        QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
+                     QString("Pixelated sampling"));
+
+        // In the grid, S does not toggle sampling behind it.
+        QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier);
+        QTRY_VERIFY(w->window->property("gridShown").toBool());
+        QTest::keyClick(w->window, Qt::Key_S);
+        QVERIFY(w->backend->pixelated());
+        QCOMPARE(notices.size(), 1);
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY(!w->window->property("gridShown").toBool());
+
+        // Vector pictures stay smooth even when pixelated mode is active.
+        w->backend->open({svg});
+        QTRY_VERIFY(w->backend->vector());
+        QTRY_COMPARE_WITH_TIMEOUT(view->property("source").toUrl(), QUrl::fromLocalFile(svg), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        image = view->property("image").value<QQuickItem *>();
+        QVERIFY(image);
+        QVERIFY(image->smooth());
+        QVERIFY(!image->property("mipmap").toBool());
+
+        // Switching back to a raster picture and pressing S restores smooth sampling.
+        w->backend->open({png});
+        QTRY_VERIFY(!w->backend->vector());
+        QTRY_COMPARE_WITH_TIMEOUT(view->property("source").toUrl(), QUrl::fromLocalFile(png), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        image = view->property("image").value<QQuickItem *>();
+        QVERIFY(image);
+        QVERIFY(!image->smooth());
+        QVERIFY(!image->property("mipmap").toBool());
+        QTest::keyClick(w->window, Qt::Key_S);
+        QVERIFY(!w->backend->pixelated());
+        QVERIFY(image->smooth());
+        QVERIFY(image->property("mipmap").toBool());
+        QCOMPARE(notices.size(), 2);
+        QCOMPARE(notices.last().first().toString(), QString("Smooth sampling"));
+
+        // Animated pictures toggle AnimatedImage's smooth binding while playback continues.
+        w->backend->open({gif});
+        QTRY_VERIFY(w->backend->animated());
+        QTRY_COMPARE_WITH_TIMEOUT(view->property("source").toUrl(), QUrl::fromLocalFile(gif), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        image = view->property("image").value<QQuickItem *>();
+        QVERIFY(image);
+        QVERIFY(image->property("frameCount").toInt() > 1);
+        QVERIFY(image->property("playing").toBool());
+        QVERIFY(!image->property("paused").toBool());
+        QVERIFY(!w->backend->pixelated());
+        QVERIFY(image->smooth());
+
+        int frame = image->property("currentFrame").toInt();
+        QTest::keyClick(w->window, Qt::Key_S);
+        QVERIFY(w->backend->pixelated());
+        QCOMPARE(view->property("image").value<QQuickItem *>(), image);
+        QVERIFY(!image->smooth());
+        QVERIFY(image->property("playing").toBool());
+        QVERIFY(!image->property("paused").toBool());
+        QCOMPARE(notices.size(), 3);
+        QCOMPARE(notices.last().first().toString(), QString("Pixelated sampling"));
+        QTRY_VERIFY_WITH_TIMEOUT(image->property("currentFrame").toInt() != frame, 5000);
+
+        frame = image->property("currentFrame").toInt();
+        QTest::keyClick(w->window, Qt::Key_S);
+        QVERIFY(!w->backend->pixelated());
+        QCOMPARE(view->property("image").value<QQuickItem *>(), image);
+        QVERIFY(image->smooth());
+        QVERIFY(image->property("playing").toBool());
+        QVERIFY(!image->property("paused").toBool());
+        QCOMPARE(notices.size(), 4);
+        QCOMPARE(notices.last().first().toString(), QString("Smooth sampling"));
+        QTRY_VERIFY_WITH_TIMEOUT(image->property("currentFrame").toInt() != frame, 5000);
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void aFolderOfOneFitsItsTile() {
         const QString lone = m_dir.filePath("one");
         QVERIFY(QDir().mkpath(lone));

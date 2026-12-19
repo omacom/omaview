@@ -147,6 +147,7 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    m_pixelated = m_preferences.value("pixelated").toBool(false);
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -1515,6 +1516,13 @@ void Backend::rotate(int degrees) {
         return;
     m_rotation = ((m_rotation + degrees) % 360 + 360) % 360;
     emit rotationChanged();
+}
+
+void Backend::togglePixelated() {
+    m_pixelated = !m_pixelated;
+    setPreference("pixelated", m_pixelated);
+    emit pixelatedChanged();
+    emit notice(m_pixelated ? tr("Pixelated sampling") : tr("Smooth sampling"));
 }
 
 void Backend::copy() {
