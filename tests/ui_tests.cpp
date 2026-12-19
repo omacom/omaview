@@ -254,8 +254,10 @@ private slots:
         if (QGuiApplication::platformName() == "offscreen")
             QSKIP("Run this test on Wayland to exercise Qt Quick's video shaders");
 
-        const auto bt709 = m_dir.filePath("bt709.mkv");
-        const auto bt601 = m_dir.filePath("bt601.mkv");
+        QTemporaryDir fixtures;
+        QVERIFY(fixtures.isValid());
+        const auto bt709 = fixtures.filePath("bt709.mkv");
+        const auto bt601 = fixtures.filePath("bt601.mkv");
         for (const auto &path : {bt709, bt601}) {
             const auto matrix = path == bt709 ? "bt709" : "smpte170m";
             QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i",
@@ -271,7 +273,7 @@ private slots:
             return colour.isValid() && colour.green() > 100 && colour.red() < 40 && colour.blue() < 40;
         };
 
-        auto w = open(m_dir.filePath("fresh-colours"));
+        auto w = open(fixtures.filePath("fresh-colours"));
         QVERIFY(w->window);
         QVERIFY(QTest::qWaitForWindowExposed(w->window));
         w->backend->open({bt601});
@@ -279,7 +281,7 @@ private slots:
         const QColor fresh = greenBar(w.get());
         close(w);
 
-        w = open(m_dir.filePath("playlist-colours"));
+        w = open(fixtures.filePath("playlist-colours"));
         QVERIFY(w->window);
         QVERIFY(QTest::qWaitForWindowExposed(w->window));
         w->backend->open({bt709, bt601});
