@@ -512,6 +512,9 @@ void Lift::clear() {
     m_cutoutRect = QRectF();
     m_outline.clear();
     m_veil = QImage();
+    // An edit of what was lifted, still writing it for Omasnap, mustn't put
+    // back a lift asked for since.
+    ++m_serial;
     {
         QMutexLocker locker(&m_shown->lock);
         m_shown->image = QImage();

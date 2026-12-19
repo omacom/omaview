@@ -1267,6 +1267,18 @@ private slots:
         emit w->liftPicker->saveSelected(QUrl::fromLocalFile(later));
         QTRY_VERIFY(QFile::exists(later));
         QCOMPARE(QImage(later).size(), QSize(80, 80));
+        // Omasnap starting puts back only what it was handed, never a lift
+        // asked for while its file was being written.
+        w->lift->liftAt(QPointF(0.5, 0.5));
+        QTRY_VERIFY(w->lift->lifted());
+        w->omalift->set("mode", "hang");
+        w->lift->edit();
+        w->lift->drop();
+        w->lift->liftAt(QPointF(0.3, 0.4));
+        QTRY_COMPARE(w->launched.size(), 2);
+        QVERIFY(w->lift->analysing());
+        w->lift->drop();
+        w->omalift->unset("mode");
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
