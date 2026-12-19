@@ -39,6 +39,29 @@ QJsonObject Info::toJson() const {
         object.insert("iso", exif.iso);
     if (exif.focalLength > 0)
         object.insert("focalLength", exif.focalLength);
+    if (exif.exposureBias)
+        object.insert("exposureBias", *exif.exposureBias);
+    if (exif.flashFired)
+        object.insert("flash", *exif.flashFired);
+    if (const QString metering = exif::meteringModeName(exif.meteringMode); !metering.isEmpty())
+        object.insert("meteringMode", metering);
+    if (const QString whiteBalance = exif::whiteBalanceName(exif.whiteBalance); !whiteBalance.isEmpty())
+        object.insert("whiteBalance", whiteBalance);
+    if (const QString colorSpace = exif::colorSpaceName(exif.colorSpace); !colorSpace.isEmpty())
+        object.insert("colorSpace", colorSpace);
+    if (exif.hasGps()) {
+        QJsonObject gps{{"latitude", *exif.latitude}, {"longitude", *exif.longitude}};
+        if (exif.altitude)
+            gps.insert("altitude", *exif.altitude);
+        object.insert("gps", gps);
+        object.insert("mapUrl", exif.mapUrl());
+    }
+    if (!exif.artist.isEmpty())
+        object.insert("artist", exif.artist);
+    if (!exif.copyright.isEmpty())
+        object.insert("copyright", exif.copyright);
+    if (!exif.software.isEmpty())
+        object.insert("software", exif.software);
     return object;
 }
 

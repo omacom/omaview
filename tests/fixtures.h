@@ -23,32 +23,97 @@ struct Tag {
     QByteArray value;
 };
 inline Tag ascii(quint16 tag, const QByteArray &text) { return {tag, 2, quint32(text.size() + 1), text + '\0'}; }
-inline Tag shortTag(quint16 tag, quint16 value) {
+inline Tag byteTag(quint16 tag, quint8 value) { return {tag, 1, 1, QByteArray(1, char(value))}; }
+inline Tag shortTag(quint16 tag, quint16 value, bool bigEndian = false) {
     QByteArray bytes(2, 0);
-    qToLittleEndian(value, bytes.data());
+    if (bigEndian)
+        qToBigEndian(value, bytes.data());
+    else
+        qToLittleEndian(value, bytes.data());
     return {tag, 3, 1, bytes};
 }
-inline Tag longTag(quint16 tag, quint32 value) {
+inline Tag longTag(quint16 tag, quint32 value, bool bigEndian = false) {
     QByteArray bytes(4, 0);
-    qToLittleEndian(value, bytes.data());
+    if (bigEndian)
+        qToBigEndian(value, bytes.data());
+    else
+        qToLittleEndian(value, bytes.data());
     return {tag, 4, 1, bytes};
 }
-inline Tag rational(quint16 tag, quint32 numerator, quint32 denominator) {
+inline Tag rational(quint16 tag, quint32 numerator, quint32 denominator, bool bigEndian = false) {
     QByteArray bytes(8, 0);
-    qToLittleEndian(numerator, bytes.data());
-    qToLittleEndian(denominator, bytes.data() + 4);
+    if (bigEndian) {
+        qToBigEndian(numerator, bytes.data());
+        qToBigEndian(denominator, bytes.data() + 4);
+    } else {
+        qToLittleEndian(numerator, bytes.data());
+        qToLittleEndian(denominator, bytes.data() + 4);
+    }
     return {tag, 5, 1, bytes};
 }
+inline Tag srational(quint16 tag, qint32 numerator, qint32 denominator, bool bigEndian = false) {
+    QByteArray bytes(8, 0);
+    if (bigEndian) {
+        qToBigEndian(numerator, bytes.data());
+        qToBigEndian(denominator, bytes.data() + 4);
+    } else {
+        qToLittleEndian(numerator, bytes.data());
+        qToLittleEndian(denominator, bytes.data() + 4);
+    }
+    return {tag, 10, 1, bytes};
+}
+inline Tag rational3(quint16 tag, quint32 n0, quint32 d0, quint32 n1, quint32 d1, quint32 n2, quint32 d2,
+                     bool bigEndian = false) {
+    QByteArray bytes(24, 0);
+    const quint32 parts[6] = {n0, d0, n1, d1, n2, d2};
+    for (int i = 0; i < 6; ++i) {
+        if (bigEndian)
+            qToBigEndian(parts[i], bytes.data() + i * 4);
+        else
+            qToLittleEndian(parts[i], bytes.data() + i * 4);
+    }
+    return {tag, 5, 3, bytes};
+}
 
-inline QByteArray tiff(QList<Tag> image, const QList<Tag> &photo) {
-    const quint32 imageAt = 8, photoAt = imageAt + 2 + quint32(image.size() + 1) * 12 + 4;
-    const quint32 dataAt = photoAt + 2 + quint32(photo.size()) * 12 + 4;
-    image.append(longTag(0x8769, photoAt));
-    QByteArray out("II*\0", 4), data;
-    auto u16 = [&](quint16 v) { QByteArray b(2, 0); qToLittleEndian(v, b.data()); out += b; };
-    auto u32 = [&](quint32 v) { QByteArray b(4, 0); qToLittleEndian(v, b.data()); out += b; };
+inline QByteArray tiff(QList<Tag> image, QList<Tag> photo, const QList<Tag> &gps = {},
+                       const QList<Tag> &interop = {}, bool bigEndian = false) {
+    const quint32 imageCount = quint32(image.size()) + 1 + (gps.isEmpty() ? 0 : 1);
+    const quint32 photoCount = quint32(photo.size()) + (interop.isEmpty() ? 0 : 1);
+    const quint32 imageAt = 8;
+    const quint32 photoAt = imageAt + 2 + imageCount * 12 + 4;
+    const quint32 gpsAt = photoAt + 2 + photoCount * 12 + 4;
+    const quint32 interopAt = gpsAt + (gps.isEmpty() ? 0 : 2 + quint32(gps.size()) * 12 + 4);
+    const quint32 dataAt = interopAt + (interop.isEmpty() ? 0 : 2 + quint32(interop.size()) * 12 + 4);
+    image.append(longTag(0x8769, photoAt, bigEndian));
+    if (!gps.isEmpty())
+        image.append(longTag(0x8825, gpsAt, bigEndian));
+    if (!interop.isEmpty())
+        photo.append(longTag(0xA005, interopAt, bigEndian));
+    QByteArray out = bigEndian ? QByteArray("MM\0*", 4) : QByteArray("II*\0", 4);
+    QByteArray data;
+    auto u16 = [&](quint16 v) {
+        QByteArray b(2, 0);
+        if (bigEndian)
+            qToBigEndian(v, b.data());
+        else
+            qToLittleEndian(v, b.data());
+        out += b;
+    };
+    auto u32 = [&](quint32 v) {
+        QByteArray b(4, 0);
+        if (bigEndian)
+            qToBigEndian(v, b.data());
+        else
+            qToLittleEndian(v, b.data());
+        out += b;
+    };
     u32(imageAt);
-    for (const QList<Tag> &ifd : {image, photo}) {
+    QList<QList<Tag>> ifds{image, photo};
+    if (!gps.isEmpty())
+        ifds.append(gps);
+    if (!interop.isEmpty())
+        ifds.append(interop);
+    for (const QList<Tag> &ifd : ifds) {
         u16(quint16(ifd.size()));
         for (const Tag &tag : ifd) {
             u16(tag.tag);
@@ -67,13 +132,14 @@ inline QByteArray tiff(QList<Tag> image, const QList<Tag> &photo) {
 }
 
 // A JPEG of the image with the camera's tags in it.
-inline QByteArray jpegWithExif(const QImage &image, const QList<Tag> &camera, const QList<Tag> &photo, int quality = 90) {
+inline QByteArray jpegWithExif(const QImage &image, const QList<Tag> &camera, const QList<Tag> &photo, int quality = 90,
+                               const QList<Tag> &gps = {}, const QList<Tag> &interop = {}, bool bigEndian = false) {
     QByteArray jpeg;
     QBuffer buffer(&jpeg);
     buffer.open(QIODevice::WriteOnly);
     if (!image.save(&buffer, "JPEG", quality))
         return {};
-    const QByteArray exif = QByteArray("Exif\0\0", 6) + tiff(camera, photo);
+    const QByteArray exif = QByteArray("Exif\0\0", 6) + tiff(camera, photo, gps, interop, bigEndian);
     QByteArray segment("\xFF\xE1");
     segment += char((exif.size() + 2) >> 8);
     segment += char((exif.size() + 2) & 0xFF);

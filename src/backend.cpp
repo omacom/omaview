@@ -3,6 +3,7 @@
 #include <QAudioOutput>
 #include <QBuffer>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
 #include <QEventLoopLocker>
 #include <QFileInfo>
@@ -1207,6 +1208,63 @@ void Backend::buildPictureInfo(Row row) {
     else if (exif.focalLength > 0)
         exposure << tr("%1 mm").arg(locale.toString(exif.focalLength, 'f', 0));
     row(tr("Exposure"), join(exposure));
+    if (exif.exposureBias) {
+        const double ev = std::round(*exif.exposureBias * 10.0) / 10.0;
+        if (std::abs(ev) < 0.05) {
+            row(tr("Exposure bias"), tr("%1 EV").arg(locale.toString(0)));
+        } else {
+            const bool whole = std::abs(ev - std::round(ev)) < 0.05;
+            const QString sign = ev > 0 ? QStringLiteral("+") : QStringLiteral("-");
+            row(tr("Exposure bias"), tr("%1 EV").arg(sign + locale.toString(std::abs(ev), 'f', whole ? 0 : 1)));
+        }
+    }
+    if (exif.flashFired)
+        row(tr("Flash"), *exif.flashFired ? tr("Fired") : tr("Did not fire"));
+    switch (exif.meteringMode) {
+    case exif::MeteringMode::Average: row(tr("Metering"), tr("Average")); break;
+    case exif::MeteringMode::CenterWeighted: row(tr("Metering"), tr("Center-weighted")); break;
+    case exif::MeteringMode::Spot: row(tr("Metering"), tr("Spot")); break;
+    case exif::MeteringMode::MultiSpot: row(tr("Metering"), tr("Multi-spot")); break;
+    case exif::MeteringMode::Pattern: row(tr("Metering"), tr("Pattern")); break;
+    case exif::MeteringMode::Partial: row(tr("Metering"), tr("Partial")); break;
+    case exif::MeteringMode::Unknown: break;
+    }
+    switch (exif.whiteBalance) {
+    case exif::WhiteBalance::Auto: row(tr("White balance"), tr("Auto")); break;
+    case exif::WhiteBalance::Manual: row(tr("White balance"), tr("Manual")); break;
+    case exif::WhiteBalance::Unknown: break;
+    }
+    switch (exif.colorSpace) {
+    case exif::ColorSpace::SRgb: row(tr("Color space"), QStringLiteral("sRGB")); break;
+    case exif::ColorSpace::AdobeRgb: row(tr("Color space"), QStringLiteral("Adobe RGB")); break;
+    case exif::ColorSpace::Uncalibrated: row(tr("Color space"), tr("Uncalibrated")); break;
+    case exif::ColorSpace::Unknown: break;
+    }
+    if (exif.hasGps()) {
+        QStringList location{exif::formatCoordinates(*exif.latitude, *exif.longitude)};
+        if (exif.altitude) {
+            const double rounded = std::round(*exif.altitude * 10.0) / 10.0;
+            if (std::abs(rounded) < 0.05) {
+                location << tr("%1 m").arg(locale.toString(0));
+            } else {
+                const bool whole = std::abs(rounded - std::round(rounded)) < 0.05;
+                location << tr("%1 m").arg(locale.toString(whole ? std::round(rounded) : rounded, 'f', whole ? 0 : 1));
+            }
+        }
+        m_info << QVariantMap{{"label", tr("Location")}, {"value", join(location)}, {"url", exif.mapUrl()}};
+    }
+    row(tr("Artist"), exif.artist);
+    row(tr("Copyright"), exif.copyright);
+    row(tr("Software"), exif.software);
+}
+
+QString Backend::mapUrl() const {
+    return m_picture ? m_pictureInfo.exif.mapUrl() : QString();
+}
+
+bool Backend::openLocationInMap() const {
+    const QString url = mapUrl();
+    return !url.isEmpty() && QDesktopServices::openUrl(QUrl(url));
 }
 
 void Backend::applyVolume() {

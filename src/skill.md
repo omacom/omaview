@@ -12,11 +12,12 @@ Omaview is Omarchy's picture viewer and media player. Its commands below need no
 ```bash
 omaview info movie.mkv --json
 omaview info photo.jpg --json
+omaview info photo.jpg --map
 ```
 
 For a video or song: `duration` (seconds), `format`, `size`, every stream (`type` video, audio or subtitle; `codec`; `language`; `title`; `width`, `height` and `frameRate` for video; `channels` for audio; `text` for subtitles, false for bitmap ones Omaview can't show), `chapters` with `start`, `end` and `title`, and `resume`: the second Omaview would resume at, or null.
 
-For a picture: `type` is `picture`, with `format`, `width` and `height` as shown (the EXIF orientation applied), `size` in bytes, `frames` and `animated`, `transparent`, and what the camera wrote, when it did: `taken` (ISO 8601, the camera's own clock), `camera`, `lens`, `exposure` (seconds), `aperture`, `iso`, `focalLength` (mm).
+For a picture: `type` is `picture`, with `format`, `width` and `height` as shown (the EXIF orientation applied), `size` in bytes, `frames` and `animated`, `transparent`, and what the camera wrote, when it did: `taken` (ISO 8601, the camera's own clock), `camera`, `lens`, `exposure` (seconds), `aperture`, `iso`, `focalLength` (mm), `exposureBias` (EV), `flash` (boolean), `meteringMode`, `whiteBalance`, `colorSpace`, `gps` (`latitude`, `longitude`, and `altitude` in metres when present) with `mapUrl`, `artist`, `copyright`, and `software`. `--map` prints only the OpenStreetMap URL, or exits 1 when the file has no GPS data.
 
 ## A frame at a time
 

@@ -42,26 +42,41 @@ struct Command {
 };
 
 // A picture: its size, format and what the camera wrote.
-int pictureInfo(const QString &path, bool json) {
+int pictureInfo(const QString &path, bool json, bool map) {
     const picture::Info info = picture::read(path);
     if (!info.ok())
         return fail(info.error);
+    if (map) {
+        if (!info.exif.hasGps())
+            return fail(QFileInfo(path).fileName() + " has no GPS location.");
+        if (json) {
+            QJsonObject gps{{"latitude", *info.exif.latitude}, {"longitude", *info.exif.longitude}};
+            if (info.exif.altitude)
+                gps.insert("altitude", *info.exif.altitude);
+            print({{"mapUrl", info.exif.mapUrl()}, {"gps", gps}});
+        } else {
+            print(stdout, info.exif.mapUrl());
+        }
+        return 0;
+    }
     if (json) {
         print(info.toJson());
         return 0;
     }
+    auto row = [](const QString &label, const QString &value) {
+        if (!value.isEmpty())
+            print(stdout, QString("  %1  %2").arg(label, -8).arg(value));
+    };
     print(stdout, QFileInfo(path).fileName());
-    print(stdout, "  Format    " + info.format);
-    print(stdout, QString("  Size      %1x%2, %3 bytes").arg(info.size.width()).arg(info.size.height()).arg(info.bytes));
+    row("Format", info.format);
+    row("Size", QString("%1x%2, %3 bytes").arg(info.size.width()).arg(info.size.height()).arg(info.bytes));
     if (info.animated)
-        print(stdout, QString("  Frames    %1").arg(info.frames));
+        row("Frames", QString::number(info.frames));
     const exif::Tags &exif = info.exif;
     if (exif.taken.isValid())
-        print(stdout, "  Taken     " + exif.taken.toString("yyyy-MM-dd HH:mm:ss"));
-    if (!exif.camera().isEmpty())
-        print(stdout, "  Camera    " + exif.camera());
-    if (!exif.lens.isEmpty())
-        print(stdout, "  Lens      " + exif.lens);
+        row("Taken", exif.taken.toString("yyyy-MM-dd HH:mm:ss"));
+    row("Camera", exif.camera());
+    row("Lens", exif.lens);
     QStringList exposure;
     if (exif.exposure > 0)
         exposure << (exif.exposure >= 1 ? QString::number(exif.exposure)
@@ -73,22 +88,42 @@ int pictureInfo(const QString &path, bool json) {
     if (exif.focalLength > 0)
         exposure << QString::number(exif.focalLength) + " mm";
     if (!exposure.isEmpty())
-        print(stdout, "  Exposure  " + exposure.join(", "));
+        row("Exposure", exposure.join(", "));
+    if (exif.exposureBias)
+        row("Exposure bias", exif::formatExposureBias(*exif.exposureBias));
+    if (exif.flashFired)
+        row("Flash", *exif.flashFired ? "Fired" : "Did not fire");
+    row("Metering", exif::meteringModeName(exif.meteringMode));
+    row("White balance", exif::whiteBalanceName(exif.whiteBalance));
+    row("Color space", exif::colorSpaceName(exif.colorSpace));
+    if (exif.hasGps()) {
+        QString location = exif::formatCoordinates(*exif.latitude, *exif.longitude);
+        if (exif.altitude)
+            location += ", " + exif::formatAltitude(*exif.altitude);
+        row("Location", location);
+    }
+    row("Artist", exif.artist);
+    row("Copyright", exif.copyright);
+    row("Software", exif.software);
     return 0;
 }
 
 int info(const QStringList &arguments) {
     Command command("info", "What's in a file: a video's duration, streams, chapters and where Omaview would resume, "
                             "or a picture's size, format and camera details.");
+    QCommandLineOption map("map", "Print the OpenStreetMap URL for a picture's GPS location.");
+    command.parser.addOption(map);
     command.parser.addPositionalArgument("file", "The picture, video or music file.");
     command.parser.process(arguments);
     const QString path = command.argument(1);
     if (path.isEmpty())
-        return fail("Usage: omaview info <file> [--json]");
+        return fail("Usage: omaview info <file> [--json] [--map]");
     if (!QFileInfo(path).isFile())
         return fail("No such file: " + path);
     if (playlist::picture(path))
-        return pictureInfo(path, command.parser.isSet(command.json));
+        return pictureInfo(path, command.parser.isSet(command.json), command.parser.isSet(map));
+    if (command.parser.isSet(map))
+        return fail(QFileInfo(path).fileName() + " has no GPS location.");
     const probe::Info info = probe::run(QFileInfo(path).absoluteFilePath());
     if (!info.ok())
         return fail(info.error);
