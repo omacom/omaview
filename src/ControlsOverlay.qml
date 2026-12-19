@@ -12,6 +12,7 @@ Item {
     signal showGrid()
     property bool fullscreen: false
     property Item picture
+    readonly property bool adjustingVolume: volumeSlider.pressed
     // Narrow windows keep what matters most: play, the time, fullscreen.
     // Everything medium adds needs about 670px, and roomy's volume and
     // audio track another 180, with room to spare for a wider font.
@@ -214,9 +215,14 @@ Item {
                     }
                 }
                 MouseArea {
+                    id: volumeSlider
+                    objectName: "volumeSlider"
                     anchors.fill: parent
                     preventStealing: true
-                    function set(x) { backend.setVolume(Math.max(0, Math.min(1, x / width)) * backend.maxVolume) }
+                    function set(x) {
+                        const normal = width / backend.maxVolume
+                        backend.setVolume(Math.abs(x - normal) <= 3 ? 1 : x / normal)
+                    }
                     onPressed: mouse => set(mouse.x)
                     onPositionChanged: mouse => { if (pressed) set(mouse.x) }
                 }

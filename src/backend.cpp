@@ -1360,10 +1360,6 @@ void Backend::setVolume(double volume) {
     emit volumeChanged();
 }
 
-void Backend::changeVolume(double delta) {
-    setVolume(std::round((m_volume + delta) * 100) / 100);
-}
-
 void Backend::toggleLoop() {
     m_looping = !m_looping;
     if (m_player)

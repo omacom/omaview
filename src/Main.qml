@@ -119,6 +119,22 @@ ApplicationWindow {
             parts.push(Math.round(pictureView.ratio * 100).toLocaleString(Qt.locale(), 'f', 0) + "%")
         return parts.join("  ·  ")
     }
+    // After a drag, move to the next 5% mark in the requested direction.
+    function nextVolume(volume, steps) {
+        if (!steps)
+            return volume
+        const stepsToNormal = 20
+        const current = volume * stepsToNormal
+        const start = steps > 0 ? Math.floor(current) : Math.ceil(current)
+        const next = (start + steps) / stepsToNormal
+        // A single wheel event can cover several marks. Stop at 100% first.
+        if ((volume < 1 && next > 1) || (volume > 1 && next < 1))
+            return 1
+        return next
+    }
+    function stepVolume(steps) {
+        backend.setVolume(nextVolume(backend.volume, steps))
+    }
     function showLevel(speed) {
         levelOsd.message = ""
         levelOsd.speed = speed
@@ -271,6 +287,7 @@ ApplicationWindow {
                 win.holding = false
         }
         function onMediaChanged() {
+            volumeWheel.reset()
             win.opening = false
             // Each file takes the window to its own shape.
             win.sized = false
@@ -284,7 +301,12 @@ ApplicationWindow {
         }
         function onSeeked() { win.poke() }
         function onPlayingChanged() { win.poke() }
-        function onVolumeChanged() { win.poke() }
+        function onVolumeChanged() {
+            volumeWheel.reset()
+            win.poke()
+            if (win.playable)
+                win.showLevel(false)
+        }
         function onRateChanged() { win.poke() }
         function onRotationChanged() { win.poke() }
     }
@@ -375,9 +397,9 @@ ApplicationWindow {
     Shortcut { sequence: "["; enabled: win.playable; onActivated: { backend.changeRate(-0.25); win.showLevel(true) } }
     Shortcut { sequence: "]"; enabled: win.playable; onActivated: { backend.changeRate(0.25); win.showLevel(true) } }
     Shortcut { sequence: "Backspace"; enabled: win.playable; onActivated: { backend.resetRate(); win.showLevel(true) } }
-    Shortcut { sequence: "Up"; onActivated: win.picture ? win.arrow(0, -1) : (backend.changeVolume(0.05), win.showLevel(false)) }
-    Shortcut { sequence: "Down"; onActivated: win.picture ? win.arrow(0, 1) : (backend.changeVolume(-0.05), win.showLevel(false)) }
-    Shortcut { sequence: "M"; enabled: win.playable; onActivated: { backend.toggleMute(); win.showLevel(false) } }
+    Shortcut { sequence: "Up"; onActivated: win.picture ? win.arrow(0, -1) : win.stepVolume(1) }
+    Shortcut { sequence: "Down"; onActivated: win.picture ? win.arrow(0, 1) : win.stepVolume(-1) }
+    Shortcut { sequence: "M"; enabled: win.playable; onActivated: backend.toggleMute() }
     Shortcut {
         sequence: "C"
         enabled: win.playable
@@ -647,14 +669,44 @@ ApplicationWindow {
         }
         // The wheel is the volume; over a picture it zooms instead.
         WheelHandler {
+            id: volumeWheel
             enabled: win.playable
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            // For wheels without gesture phases, a pause ends the scroll.
+            activeTimeout: 0.18
+            property int remainder: 0
+            property int stoppedDirection: 0
+            function reset() {
+                remainder = 0
+                stoppedDirection = 0
+            }
+            onActiveChanged: if (!active) reset()
             onWheel: event => {
-                const steps = event.angleDelta.y / 120
-                if (steps === 0)
+                const delta = event.angleDelta.y
+                const direction = Math.sign(delta)
+                if (event.phase === Qt.ScrollBegin)
+                    reset()
+                if (!delta)
                     return
-                backend.changeVolume(0.05 * steps)
-                win.showLevel(false)
+                // A slight reversal cancels a fraction, but only a full step
+                // away from 100% releases the stop during this gesture.
+                if (remainder * delta < 0)
+                    remainder = 0
+                if (direction === stoppedDirection)
+                    return
+                // Keep fractions of a notch until they add up to a whole step.
+                const total = remainder + delta
+                const steps = Math.trunc(total / 120)
+                if (!steps) {
+                    remainder = total
+                    return
+                }
+                // volumeChanged resets the previous stop and remainder.
+                win.stepVolume(steps)
+                if (backend.volume === 1)
+                    stoppedDirection = direction
+                else
+                    remainder = total % 120
             }
         }
         // The pointer hides after a second of stillness.
@@ -765,8 +817,7 @@ ApplicationWindow {
             onTriggered: cornerOsd.shown = win.playable && (!backend.playing || backend.loading)
         }
 
-        // The volume and the speed, the changes a key makes that show:
-        // briefly, in the middle.
+        // Volume, speed and messages share the center of the window.
         Rectangle {
             id: levelOsd
             objectName: "levelOsd"
@@ -817,7 +868,15 @@ ApplicationWindow {
                 }
             }
         }
-        Timer { id: levelTimer; interval: 2000; onTriggered: levelOsd.shown = false }
+        Timer {
+            id: levelTimer
+            interval: 2000
+            // Keep the percentage visible even if the drag pauses.
+            readonly property bool holdingVolume: !levelOsd.speed && levelOsd.message === ""
+                                                  && !!controls.item && controls.item.adjustingVolume
+            onHoldingVolumeChanged: if (!holdingVolume && levelOsd.shown) restart()
+            onTriggered: if (!holdingVolume) levelOsd.shown = false
+        }
 
         // Made only while it shows, so its clock and timeline cost nothing
         // during bare playback.
