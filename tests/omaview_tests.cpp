@@ -464,6 +464,164 @@ private slots:
         QVERIFY(!picture::read(dir.filePath("broken.png")).ok());
     }
 
+    void pngBackgroundChunkIsParsed() {
+        using namespace fixtures;
+        // Non-PNG carries no author background.
+        QVERIFY(!picture::read(m_picture).background.isValid());
+
+        QTemporaryDir dir;
+        auto readMinimal = [&](const QString &name, quint8 depth, quint8 colorType,
+                               const QList<std::pair<QByteArray, QByteArray>> &chunks) {
+            const QString path = dir.filePath(name);
+            write(path, minimalPng(depth, colorType, chunks));
+            return picture::read(path);
+        };
+
+        // 8-bit RGBA and RGB (color types 6 and 2).
+        QImage clear(16, 16, QImage::Format_ARGB32);
+        clear.fill(Qt::transparent);
+        const QString rgbaPath = dir.filePath("rgba.png");
+        QVERIFY(write(rgbaPath, pngWithChunk(clear, "bKGD", QByteArray("\x00\x12\x00\x34\x00\x56", 6))));
+        const picture::Info rgba = picture::read(rgbaPath);
+        QVERIFY(rgba.ok() && rgba.transparent);
+        QCOMPARE(rgba.background, QColor(0x12, 0x34, 0x56));
+
+        QCOMPARE(readMinimal("rgb8.png", 8, 2, {{"bKGD", QByteArray("\x00\xAB\x00\xCD\x00\xEF", 6)}}).background,
+                 QColor(0xAB, 0xCD, 0xEF));
+        // 16-bit RGBA scaled to 8-bit.
+        QCOMPARE(readMinimal("rgb16.png", 16, 6, {{"bKGD", QByteArray("\xFF\xFF\x80\x00\x00\x00", 6)}}).background,
+                 QColor(255, 128, 0));
+
+        // Grayscale (color type 0) at 1, 2, 4, 8, 16 bits and grayscale+alpha (color type 4).
+        QCOMPARE(readMinimal("gray1.png", 1, 0, {{"bKGD", QByteArray("\x00\x01", 2)}}).background,
+                 QColor(255, 255, 255));
+        QCOMPARE(readMinimal("gray2.png", 2, 0, {{"bKGD", QByteArray("\x00\x02", 2)}}).background,
+                 QColor(170, 170, 170));
+        QCOMPARE(readMinimal("gray4.png", 4, 0, {{"bKGD", QByteArray("\x00\x08", 2)}}).background,
+                 QColor(136, 136, 136));
+        QCOMPARE(readMinimal("gray8.png", 8, 0, {{"bKGD", QByteArray("\x00\x40", 2)}}).background,
+                 QColor(64, 64, 64));
+        QCOMPARE(readMinimal("gray16.png", 16, 0, {{"bKGD", QByteArray("\x80\x80", 2)}}).background,
+                 QColor(128, 128, 128));
+        QCOMPARE(readMinimal("graya8.png", 8, 4, {{"bKGD", QByteArray("\x00\xC0", 2)}}).background,
+                 QColor(0xC0, 0xC0, 0xC0));
+
+        // Indexed PNG (color type 3) looks up its bKGD index in PLTE, and tRNS marks transparency.
+        const QByteArray palette("\x10\x20\x30\x40\x50\x60\x70\x80\x90", 9);
+        const picture::Info indexed =
+            readMinimal("indexed.png", 8, 3, {{"PLTE", palette}, {"tRNS", QByteArray("\x00\xFF", 2)},
+                                              {"bKGD", QByteArray("\x01", 1)}});
+        QVERIFY(indexed.transparent);
+        QCOMPARE(indexed.background, QColor(0x40, 0x50, 0x60));
+
+        // Missing, out-of-range, misplaced, malformed, or truncated bKGD returns invalid QColor.
+        QVERIFY(!readMinimal("none.png", 8, 6, {}).background.isValid());
+        QVERIFY(!readMinimal("oob-plte.png", 8, 3, {{"PLTE", palette}, {"bKGD", QByteArray("\x05", 1)}}).background.isValid());
+        QVERIFY(!readMinimal("no-plte.png", 8, 3, {{"bKGD", QByteArray("\x00", 1)}}).background.isValid());
+        QVERIFY(!readMinimal("wrong-len.png", 8, 6, {{"bKGD", QByteArray("\x00\x10", 2)}}).background.isValid());
+        QVERIFY(!readMinimal("oob-sample.png", 8, 0, {{"bKGD", QByteArray("\x01\x00", 2)}}).background.isValid());
+
+        // bKGD after IDAT must be ignored.
+        QByteArray afterIdat = minimalPng(8, 6, {});
+        const qsizetype iendAt = afterIdat.size() - 12;
+        afterIdat.insert(iendAt, pngChunk("bKGD", QByteArray("\x00\xFF\x00\xFF\x00\xFF", 6)));
+        QVERIFY(write(dir.filePath("after-idat.png"), afterIdat));
+        QVERIFY(!picture::read(dir.filePath("after-idat.png")).background.isValid());
+
+        // Truncated bKGD chunk and overflowing chunk length are rejected safely.
+        QByteArray ihdr(13, 0);
+        qToBigEndian(quint32(1), ihdr.data());
+        qToBigEndian(quint32(1), ihdr.data() + 4);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        QByteArray truncated("\x89PNG\r\n\x1a\n", 8);
+        truncated += pngChunk("IHDR", ihdr);
+        truncated += QByteArray("\x00\x00\x00\x06" "bKGD\x00\x12", 10);
+        QVERIFY(write(dir.filePath("truncated.png"), truncated));
+        QVERIFY(!picture::read(dir.filePath("truncated.png")).background.isValid());
+
+        QByteArray hugeLen("\x89PNG\r\n\x1a\n", 8);
+        hugeLen += pngChunk("IHDR", ihdr);
+        hugeLen += QByteArray("\xFF\xFF\xFF\xFF" "bKGD\x00\x00\x00\x00", 12);
+        QVERIFY(write(dir.filePath("huge-len.png"), hugeLen));
+        QVERIFY(!picture::read(dir.filePath("huge-len.png")).background.isValid());
+    }
+
+    void transparentBackgroundCyclesAndPersists() {
+        using namespace fixtures;
+        QTemporaryDir dir;
+        const QString positionsPath = dir.filePath("positions.json");
+
+        QImage clear(16, 16, QImage::Format_ARGB32);
+        clear.fill(Qt::transparent);
+        const QString withBkgd = dir.filePath("with-bkgd.png");
+        QVERIFY(write(withBkgd, pngWithChunk(clear, "bKGD", QByteArray("\x00\x20\x00\x40\x00\x60", 6))));
+        const QString noBkgd = dir.filePath("no-bkgd.png");
+        QVERIFY(clear.save(noBkgd));
+
+        QImage solid(16, 16, QImage::Format_RGB32);
+        solid.fill(Qt::red);
+        const QString opaqueBkgd = dir.filePath("opaque-bkgd.png");
+        QVERIFY(write(opaqueBkgd, pngWithChunk(solid, "bKGD", QByteArray("\x00\x20\x00\x40\x00\x60", 6))));
+
+        Backend::Options options;
+        options.positionsPath = positionsPath;
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            QCOMPARE(backend.transparentBackground(), QString("auto"));
+
+            // Author background is exposed only for transparent pictures carrying bKGD.
+            backend.open({withBkgd});
+            QTRY_COMPARE(backend.pictureBackground(), QColor(0x20, 0x40, 0x60));
+            backend.open({opaqueBkgd});
+            QTRY_COMPARE(backend.pictureSize(), QSize(16, 16));
+            QVERIFY(!backend.transparent());
+            QVERIFY(!backend.pictureBackground().isValid());
+            backend.open({noBkgd});
+            QTRY_VERIFY(backend.transparent());
+            QVERIFY(!backend.pictureBackground().isValid());
+
+            // Cycles auto -> white -> black -> checkerboard -> auto with notices.
+            QSignalSpy changed(&backend, &Backend::transparentBackgroundChanged);
+            QSignalSpy notices(&backend, &Backend::notice);
+            backend.cycleTransparentBackground();
+            QCOMPARE(backend.transparentBackground(), QString("white"));
+            QCOMPARE(notices.last().first().toString(), QString("Background: White"));
+            backend.cycleTransparentBackground();
+            QCOMPARE(backend.transparentBackground(), QString("black"));
+            QCOMPARE(notices.last().first().toString(), QString("Background: Black"));
+            backend.cycleTransparentBackground();
+            QCOMPARE(backend.transparentBackground(), QString("checkerboard"));
+            QCOMPARE(notices.last().first().toString(), QString("Background: Checkerboard"));
+            backend.cycleTransparentBackground();
+            QCOMPARE(backend.transparentBackground(), QString("auto"));
+            QCOMPARE(notices.last().first().toString(), QString("Background: Automatic"));
+            QCOMPARE(changed.count(), 4);
+
+            // Persists the chosen mode across restarts.
+            backend.cycleTransparentBackground();
+            backend.cycleTransparentBackground();
+            backend.cycleTransparentBackground();
+            QCOMPARE(backend.transparentBackground(), QString("checkerboard"));
+            backend.flush();
+            backend.close();
+        }
+        QCOMPARE(Positions(positionsPath).preferences().value("transparentBackground").toString(),
+                 QString("checkerboard"));
+        {
+            Backend reloaded(options);
+            QCOMPARE(reloaded.transparentBackground(), QString("checkerboard"));
+            reloaded.close();
+        }
+        // Unknown preference values fall back to auto.
+        Positions(positionsPath).setPreference("transparentBackground", "bogus");
+        Backend fallback(options);
+        QCOMPARE(fallback.transparentBackground(), QString("auto"));
+        fallback.close();
+    }
+
     void aPhonesPortraitClipIsTall() {
         // Stored on its side with a display matrix, as a phone writes it.
         QTemporaryDir state;

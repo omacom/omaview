@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QImage>
 #include <QJsonObject>
 #include <QSize>
@@ -21,6 +22,7 @@ struct Info {
     bool animated = false;
     bool transparent = false;
     bool vector = false;
+    QColor background;  // from a PNG's bKGD chunk, when the file gives one
     exif::Tags exif;
 
     bool ok() const { return error.isEmpty(); }

@@ -147,6 +147,9 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    const QString background = m_preferences.value("transparentBackground").toString();
+    if (background == "white" || background == "black" || background == "checkerboard")
+        m_transparentBackground = background;
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -1515,6 +1518,20 @@ void Backend::rotate(int degrees) {
         return;
     m_rotation = ((m_rotation + degrees) % 360 + 360) % 360;
     emit rotationChanged();
+}
+
+void Backend::cycleTransparentBackground() {
+    static const QStringList modes{QStringLiteral("auto"), QStringLiteral("white"), QStringLiteral("black"),
+                                   QStringLiteral("checkerboard")};
+    const int next = (int(modes.indexOf(m_transparentBackground)) + 1) % int(modes.size());
+    m_transparentBackground = modes.at(next);
+    setPreference("transparentBackground", m_transparentBackground);
+    emit transparentBackgroundChanged();
+    const QString label = m_transparentBackground == "white"          ? tr("White")
+                          : m_transparentBackground == "black"        ? tr("Black")
+                          : m_transparentBackground == "checkerboard" ? tr("Checkerboard")
+                                                                      : tr("Automatic");
+    emit notice(tr("Background: %1").arg(label));
 }
 
 void Backend::copy() {
