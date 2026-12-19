@@ -71,6 +71,7 @@ ApplicationWindow {
         { keys: "M", action: qsTr("Mute") },
         { keys: "R", action: qsTr("Loop, or stop looping") },
         { keys: "C", action: qsTr("Next subtitles, or off") },
+        { keys: "Shift+C", action: qsTr("Load subtitle file") },
         { keys: "A", action: qsTr("Next audio track") },
         { keys: "Ctrl+S", action: qsTr("Save the frame") },
         { keys: "E", action: qsTr("Trim in Omacut") }
@@ -384,6 +385,11 @@ ApplicationWindow {
         onActivated: backend.cycleSubtitles()
     }
     Shortcut {
+        sequence: "Shift+C"
+        enabled: win.playable
+        onActivated: backend.openSubtitleDialog()
+    }
+    Shortcut {
         sequence: "A"
         enabled: win.playable
         onActivated: backend.cycleAudio()
@@ -393,6 +399,8 @@ ApplicationWindow {
     Shortcut {
         sequence: "Esc"
         onActivated: {
+            if (controls.item && controls.item.closeMenu())
+                return
             if (win.overlayShown)
                 win.overlayShown = false
             else if (win.fullscreen)

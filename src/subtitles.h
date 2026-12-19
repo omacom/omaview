@@ -22,6 +22,16 @@ struct Sidecar {
     QString label;     // a short name for the display: the language or the file name
 };
 
+// Supported subtitle file extensions, lower-case without a leading dot.
+const QStringList &extensions();
+
+// Whether path has a supported subtitle file extension.
+bool isSubtitleFile(const QString &path);
+
+// Builds a Sidecar entry for a subtitle file, detecting its language and
+// label the same way find() does, falling back to the file name.
+Sidecar sidecarForPath(const QString &path, const QString &videoPath = {});
+
 // Files named after the video, with a subtitle extension: movie.srt,
 // movie.en.srt, movie.English.ass. Sorted by name.
 QList<Sidecar> find(const QString &videoPath);

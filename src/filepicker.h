@@ -13,10 +13,12 @@ public:
     virtual ~FilePicker() = default;
 
     virtual void openMedia() = 0;
+    virtual void openSubtitles(const QString &folder) = 0;
     virtual void saveImage(const QUrl &suggestedUrl) = 0;
 
 signals:
     void openSelected(const QList<QUrl> &urls);
+    void subtitlesSelected(const QUrl &url);
     void saveSelected(const QUrl &url);
     // The dialog was dismissed without a choice.
     void cancelled();
