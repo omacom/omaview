@@ -7,6 +7,7 @@
 #include <QMediaPlayer>
 #include <QPainter>
 #include <QVideoFrame>
+#include <QVideoSink>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -193,6 +194,104 @@ private slots:
         QVERIFY(makeClip(m_dir.path(), "b-pines.mkv", 3));
         m_clip = m_dir.filePath("a-coast.mkv");
         m_second = m_dir.filePath("b-pines.mkv");
+    }
+
+    void videoOutputFollowsFrameColours() {
+        auto w = open(m_dir.filePath("video-colours"));
+        // Create the player without a decoder feeding frames into our test.
+        w->backend->open({m_dir.filePath("missing.mp4")});
+        auto *input = w->backend->findChild<QVideoSink *>();
+        QVERIFY(input);
+        auto output = [&] {
+            auto *video = findItem(w->window->contentItem(), "video");
+            return video ? video->property("videoSink").value<QVideoSink *>() : nullptr;
+        };
+        QVERIFY(output());
+        using Format = QVideoFrameFormat;
+        Format format({64, 32}, Format::Format_NV12);
+        format.setColorSpace(Format::ColorSpace_BT709);
+        format.setColorRange(Format::ColorRange_Video);
+        format.setColorTransfer(Format::ColorTransfer_BT709);
+        input->setVideoFrame(QVideoFrame(format));
+        // A preview in a different pixel format does not clear the first shader.
+        input->setVideoFrame(QVideoFrame(Format({64, 32}, Format::Format_YUV420P)));
+        for (int i = 0; i < 4; ++i) {
+            QPointer<QVideoSink> old = output();
+            if (i == 0)
+                format.setColorSpace(Format::ColorSpace_BT601);
+            else if (i == 1)
+                format.setColorRange(Format::ColorRange_Full);
+            else if (i == 2)
+                format.setColorTransfer(Format::ColorTransfer_STD_B67);
+            else
+                format.setMaxLuminance(1000);
+            input->setVideoFrame(QVideoFrame(format));
+            // A second frame can arrive before the Loader runs.
+            const QVideoFrame latest(format);
+            input->setVideoFrame(latest);
+            QTRY_VERIFY(output() && output() != old && output()->videoFrame() == latest);
+            QTRY_VERIFY(!old);
+            const QVideoFrame next(format);
+            input->setVideoFrame(next);
+            QCOMPARE(output()->videoFrame(), next);
+        }
+
+        QPointer<QVideoSink> old = output();
+        format.setColorSpace(Format::ColorSpace_BT709);
+        input->setVideoFrame(QVideoFrame(format));
+        // The outgoing decoder can still deliver a frame during clearOutput().
+        connect(w->backend.get(), &Backend::pictureCleared, this,
+                [&] { input->setVideoFrame(QVideoFrame(format)); }, Qt::SingleShotConnection);
+        w->backend->open({m_dir.filePath("next-missing.mp4")});
+        QTRY_VERIFY(output() && output() != old);
+        QVERIFY(!output()->videoFrame().isValid());
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void playlistKeepsRenderedVideoColours() {
+        if (QGuiApplication::platformName() == "offscreen")
+            QSKIP("Run this test on Wayland to exercise Qt Quick's video shaders");
+
+        QTemporaryDir fixtures;
+        QVERIFY(fixtures.isValid());
+        const auto bt709 = fixtures.filePath("bt709.mkv");
+        const auto bt601 = fixtures.filePath("bt601.mkv");
+        for (const auto &path : {bt709, bt601}) {
+            const auto matrix = path == bt709 ? "bt709" : "smpte170m";
+            QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i",
+                         "smptebars=size=320x180:rate=12:duration=20", "-c:v", "ffv1", "-pix_fmt", "yuv420p",
+                         "-color_range", "tv", "-colorspace", matrix, path}), 0);
+        }
+
+        auto greenBar = [](Window *w) {
+            const QImage image = w->window->grabWindow();
+            return image.isNull() ? QColor() : image.pixelColor(image.width() / 2, image.height() / 2);
+        };
+        auto showsGreen = [](const QColor &colour) {
+            return colour.isValid() && colour.green() > 100 && colour.red() < 40 && colour.blue() < 40;
+        };
+
+        auto w = open(fixtures.filePath("fresh-colours"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({bt601});
+        QTRY_VERIFY(showsGreen(greenBar(w.get())));
+        const QColor fresh = greenBar(w.get());
+        close(w);
+
+        w = open(fixtures.filePath("playlist-colours"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({bt709, bt601});
+        QTRY_VERIFY(showsGreen(greenBar(w.get())));
+        QVERIFY(greenBar(w.get()) != fresh);
+        QTest::keyClick(w->window, Qt::Key_N);
+        QTRY_COMPARE(w->backend->fileName(), QString("bt601.mkv"));
+        QTRY_COMPARE(greenBar(w.get()), fresh);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
     }
 
     void emptyWindowSaysWhatToDo() {

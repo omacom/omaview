@@ -449,15 +449,25 @@ ApplicationWindow {
             id: videoLoader
             anchors.fill: parent
             visible: !backend.isPicture && !win.reshaping
-            active: backend.playerReady
+            property bool resetting: false
+            active: backend.playerReady && !resetting
+            Connections {
+                target: backend
+                function onVideoOutputResetRequested() {
+                    videoLoader.resetting = true
+                    // Qt Quick caches the video shader per window and pixel
+                    // format. Replacing the VideoOutput alone reuses it.
+                    win.releaseResources()
+                    videoLoader.resetting = false
+                }
+            }
             sourceComponent: VideoOutput {
                 objectName: "video"
                 fillMode: VideoOutput.PreserveAspectFit
                 endOfStreamPolicy: VideoOutput.KeepLastFrame
                 Component.onCompleted: backend.setVideoSink(videoSink)
-                // Detached as destruction begins, before the sink is torn
-                // down, so the decoder's thread never hands it a frame after.
-                Component.onDestruction: backend.setVideoSink(null)
+                // Detach before the decoder can hand a frame to a dying sink.
+                Component.onDestruction: backend.detachVideoSink(videoSink)
             }
         }
         readonly property rect picture: videoLoader.item && backend.hasVideo
