@@ -960,6 +960,17 @@ private slots:
         QCOMPARE(w->lift->state(), Lift::State::Idle);
         QVERIFY(w->lift->readingFile().isEmpty());
         QCOMPARE(find<QQuickItem>(w.get(), "liftLoader")->property("status").toInt(), 0);
+        // A click while a lift is still being read puts it back: it never
+        // lands, though the reading goes on for the next press.
+        w->omalift->set("hold");
+        longPress(w.get(), QPointF(0.5, 0.5));
+        QVERIFY(w->lift->analysing());
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.9, 0.9)));
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        w->omalift->unset("hold");
+        QTRY_VERIFY(!w->lift->readingFile().isEmpty());
+        QCOMPARE(w->omalift->lifts(), 0);
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
         QVERIFY(notices.isEmpty());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);

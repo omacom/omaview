@@ -309,7 +309,8 @@ Item {
             view.liftAt(point.position.x, point.position.y)
         }
         onTapped: eventPoint => {
-            if (lift.lifted && !lift.holds(view.pictureAt(eventPoint.position.x, eventPoint.position.y)))
+            // Still being lifted, nothing is there yet to click on.
+            if (lift.analysing || (lift.lifted && !lift.holds(view.pictureAt(eventPoint.position.x, eventPoint.position.y))))
                 view.putBack()
         }
     }
