@@ -175,7 +175,6 @@ public:
     Q_INVOKABLE void changeRate(double delta);
     Q_INVOKABLE void resetRate();
     Q_INVOKABLE void setVolume(double volume);
-    Q_INVOKABLE void changeVolume(double delta);
     Q_INVOKABLE void toggleMute();
     // Plays the file over and over, and every file after it, until turned off.
     Q_INVOKABLE void toggleLoop();
