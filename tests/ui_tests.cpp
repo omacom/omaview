@@ -235,6 +235,17 @@ private slots:
             input->setVideoFrame(next);
             QCOMPARE(output()->videoFrame(), next);
         }
+
+        QPointer<QVideoSink> old = output();
+        format.setColorSpace(Format::ColorSpace_BT709);
+        input->setVideoFrame(QVideoFrame(format));
+        // The outgoing decoder can still deliver a frame during clearOutput().
+        connect(w->backend.get(), &Backend::pictureCleared, this,
+                [&] { input->setVideoFrame(QVideoFrame(format)); }, Qt::SingleShotConnection);
+        w->backend->open({m_dir.filePath("next-missing.mp4")});
+        QTRY_VERIFY(output() && output() != old);
+        QVERIFY(!output()->videoFrame().isValid());
+
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }

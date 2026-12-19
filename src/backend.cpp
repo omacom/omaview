@@ -538,10 +538,6 @@ void Backend::openDialog() {
 // What the last file left behind, cleared before the next one, whatever it
 // is.
 void Backend::resetFile() {
-    {
-        QMutexLocker locker(&m_outputLock);
-        m_waitingFrame = QVideoFrame();
-    }
     m_previews.cancel();
     m_previewTimer.stop();
     m_previewsWanted = false;
@@ -571,6 +567,11 @@ void Backend::resetFile() {
     }
     // KeepLastFrame ignores an empty frame, so the window clears it itself.
     emit pictureCleared();
+    // A frame retained during clearOutput must not be replayed by a queued reset.
+    {
+        QMutexLocker locker(&m_outputLock);
+        m_waitingFrame = QVideoFrame();
+    }
     m_videoSize = QSize();
     m_videoTurned = false;
     m_probe = probe::Info();
