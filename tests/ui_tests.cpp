@@ -1065,11 +1065,24 @@ private slots:
         QVERIFY(QFileInfo::exists(cache + "/notes"));
         const QString other = m_dir.filePath("cleanup-other.png");
         QImage(400, 300, QImage::Format_RGB32).save(other);
-        w->backend->open({other});
-        QTRY_VERIFY(!QFile::exists(reading));
-        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        // Until it shows, L lifts nothing: the last picture is still on
+        // screen, and a lift would be of this one.
         auto *view = find<QQuickItem>(w.get(), "pictureView");
-        QTRY_VERIFY(view->property("ready").toBool());
+        QUrl shownAtL;
+        const auto atL = connect(w->backend.get(), &Backend::pictureChanged, this, [&] {
+            if (shownAtL.isEmpty() && !w->backend->pictureSource().isEmpty()) {
+                shownAtL = view->property("source").toUrl();
+                QTest::keyClick(w->window, Qt::Key_L);
+            }
+        });
+        w->backend->open({other});
+        QTRY_VERIFY(!shownAtL.isEmpty());
+        disconnect(atL);
+        QVERIFY(shownAtL != w->backend->pictureSource());
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
+        QTRY_VERIFY(!QFile::exists(reading));
+        QTRY_VERIFY(view->property("current").toBool());
+        QCOMPARE(w->lift->state(), Lift::State::Idle);
         w->omalift->set("hold");
         QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, on(w.get(), QPointF(0.5, 0.5)));
         QTRY_COMPARE(w->omalift->reads(), 2);

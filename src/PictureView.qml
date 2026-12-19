@@ -31,6 +31,9 @@ Item {
     readonly property real naturalWidth: vector ? vectorSize.width : (image ? image.implicitWidth : 0)
     readonly property real naturalHeight: vector ? vectorSize.height : (image ? image.implicitHeight : 0)
     readonly property bool ready: image !== null && image.status === Image.Ready && naturalWidth > 0 && naturalHeight > 0
+    // What's on screen is the picture open: while the next one decodes, the
+    // last stays, and a lift would read the next one at a point of the last.
+    readonly property bool current: ready && source.toString() === backend.pictureSource.toString()
     readonly property bool turned: turn % 180 !== 0
     readonly property real turnedWidth: turned ? naturalHeight : naturalWidth
     readonly property real turnedHeight: turned ? naturalWidth : naturalHeight
@@ -83,12 +86,12 @@ Item {
     }
     // Lifts the subject at a point of the view.
     function liftAt(x, y) {
-        if (ready)
+        if (current)
             lift.liftAt(pictureAt(x, y))
     }
     // The button: what the picture is framed round, wherever it is in it.
     function liftFramed() {
-        if (!ready)
+        if (!current)
             return
         liftAnchor = Qt.point(-1, -1)
         lift.liftFramed()
@@ -281,7 +284,7 @@ Item {
         acceptedButtons: Qt.LeftButton
         // Without omalift, or on a moving picture, a press is only what it
         // was before there was lifting.
-        enabled: lift.liftable && view.ready && !view.animated
+        enabled: lift.liftable && view.current && !view.animated
         // Half a second, as the iPhone's long press, rather than the style's
         // 800 ms: a pan moves past the drag threshold well before, and a
         // double click is over sooner.
