@@ -868,6 +868,8 @@ void Lift::edit() {
     const quint64 serial = m_serial;
     QPointer<Lift> self(this);
     (void)QtConcurrent::run(&m_sharing, [self, cutout, rotation, cache, name, serial] {
+        // The window closed meanwhile, Omasnap still opens.
+        QEventLoopLocker keepRunning;
         const QString path = keep(cache, name, png(turned(cutout, rotation)));
         QMetaObject::invokeMethod(qApp, [self, path, serial] {
             if (!self)
