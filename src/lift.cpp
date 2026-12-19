@@ -18,6 +18,7 @@
 #include <QtConcurrent>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 #include "backend.h"
 #include "frames.h"
@@ -867,11 +868,12 @@ void Lift::edit() {
     const QString name = QFileInfo(m_backend->filePath()).completeBaseName() + "-cutout.png";
     const quint64 serial = m_serial;
     QPointer<Lift> self(this);
-    (void)QtConcurrent::run(&m_sharing, [self, cutout, rotation, cache, name, serial] {
-        // The window closed meanwhile, Omasnap still opens.
-        QEventLoopLocker keepRunning;
+    // The window closed meanwhile, Omasnap still opens: held from here, as
+    // the cutout may wait behind a copy to the clipboard.
+    auto keepRunning = std::make_shared<QEventLoopLocker>();
+    (void)QtConcurrent::run(&m_sharing, [self, cutout, rotation, cache, name, serial, keepRunning] {
         const QString path = keep(cache, name, png(turned(cutout, rotation)));
-        QMetaObject::invokeMethod(qApp, [self, path, serial] {
+        QMetaObject::invokeMethod(qApp, [self, path, serial, keepRunning] {
             if (!self)
                 return;
             if (path.isEmpty())
