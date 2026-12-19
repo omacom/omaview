@@ -1181,6 +1181,45 @@ private slots:
                                           "https://example.com/stream.mp4"}));
     }
 
+    void reuseSocketPathByPlatform() {
+        const QString wayland = defaultReuseSocketPath("wayland", "wayland-1", ":0");
+        const QString waylandEgl = defaultReuseSocketPath("wayland-egl", "wayland-1", ":0");
+        const QString waylandOther = defaultReuseSocketPath("wayland", "wayland-2", ":0");
+        const QString xcb0 = defaultReuseSocketPath("xcb", "wayland-1", ":0");
+        const QString xcb1 = defaultReuseSocketPath("xcb", "wayland-1", ":1");
+        const QString offscreenA = defaultReuseSocketPath("offscreen", "wayland-1", ":0");
+        const QString offscreenB = defaultReuseSocketPath("offscreen", "wayland-2", ":1");
+        const QString minimal = defaultReuseSocketPath("minimal", "wayland-1", ":0");
+
+        QVERIFY(QFileInfo(wayland).fileName().startsWith("w-"));
+        QCOMPARE(wayland, waylandEgl);
+        QVERIFY(wayland != waylandOther);
+
+        QVERIFY(QFileInfo(xcb0).fileName().startsWith("x-"));
+        QVERIFY(xcb0 != wayland);
+        QVERIFY(xcb0 != xcb1);
+
+        QVERIFY(QFileInfo(offscreenA).fileName().startsWith("p-"));
+        QCOMPARE(offscreenA, offscreenB);
+        QVERIFY(offscreenA != wayland);
+        QVERIFY(offscreenA != xcb0);
+        QVERIFY(offscreenA != minimal);
+
+        // Unset display falls back to platform tag rather than crossing to another display protocol.
+        const QString waylandNoEnv = defaultReuseSocketPath("wayland", {}, ":0");
+        const QString xcbNoEnv = defaultReuseSocketPath("xcb", "wayland-1", {});
+        QVERIFY(QFileInfo(waylandNoEnv).fileName().startsWith("p-"));
+        QVERIFY(QFileInfo(xcbNoEnv).fileName().startsWith("p-"));
+        QVERIFY(waylandNoEnv != xcb0);
+        QVERIFY(xcbNoEnv != wayland);
+        QVERIFY(waylandNoEnv != xcbNoEnv);
+
+        // Empty platform falls back to environment variables, then window.sock.
+        QCOMPARE(defaultReuseSocketPath({}, "wayland-1", ":0"), wayland);
+        QCOMPARE(defaultReuseSocketPath({}, {}, ":0"), xcb0);
+        QCOMPARE(QFileInfo(defaultReuseSocketPath({}, {}, {})).fileName(), QStringLiteral("window.sock"));
+    }
+
     void reuseDispatchBoundsAndSafety() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -1412,7 +1451,8 @@ private slots:
         backend.open({dir1 + "/first.png"});
         QTRY_COMPARE(backend.filePath(), dir1 + "/first.png");
 
-        WindowReuse server(runtime.filePath("omaview/window.sock"));
+        const QString socketName = QFileInfo(defaultReuseSocketPath(QStringLiteral("offscreen"), {}, {})).fileName();
+        WindowReuse server(runtime.filePath(QStringLiteral("omaview/") + socketName));
         QCOMPARE(server.activate({dir1 + "/first.png"}), WindowReuse::Result::Primary);
 
         int raises = 0;

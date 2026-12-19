@@ -1,5 +1,6 @@
 """The command line as an agent uses it: the built binary, no display."""
 
+import hashlib
 import json
 import os
 import socket
@@ -12,6 +13,7 @@ import time
 import unittest
 
 OMAVIEW = os.environ.get("OMAVIEW", "build/omaview")
+OFFSCREEN_SOCKET = f"p-{hashlib.sha256(b'p:offscreen').hexdigest()[:12]}.sock"
 
 
 def run(*arguments, home):
@@ -195,7 +197,7 @@ class WindowReuseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as runtime_dir, tempfile.TemporaryDirectory() as home:
             sock_dir = os.path.join(runtime_dir, "omaview")
             os.makedirs(sock_dir, mode=0o700)
-            sock_path = os.path.join(sock_dir, "window.sock")
+            sock_path = os.path.join(sock_dir, OFFSCREEN_SOCKET)
 
             received = []
             stop_event = threading.Event()
@@ -273,7 +275,7 @@ class WindowReuseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as runtime_dir, tempfile.TemporaryDirectory() as home:
             env = gui_env(home, runtime_dir)
             sock_dir = os.path.join(runtime_dir, "omaview")
-            sock_path = os.path.join(sock_dir, "window.sock")
+            sock_path = os.path.join(sock_dir, OFFSCREEN_SOCKET)
 
             proc1 = proc_default = proc4 = None
             try:
@@ -356,7 +358,7 @@ class WindowReuseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as runtime_dir, tempfile.TemporaryDirectory() as home:
             sock_dir = os.path.join(runtime_dir, "omaview")
             os.makedirs(sock_dir, mode=0o700)
-            sock_path = os.path.join(sock_dir, "window.sock")
+            sock_path = os.path.join(sock_dir, OFFSCREEN_SOCKET)
 
             server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             server.bind(sock_path)
@@ -408,7 +410,7 @@ class WindowReuseTests(unittest.TestCase):
         # Part 2: Two simultaneous opt-in launches serialize cleanly: one stays primary, one dispatches.
         with tempfile.TemporaryDirectory() as runtime_dir, tempfile.TemporaryDirectory() as home:
             env = gui_env(home, runtime_dir)
-            sock_path = os.path.join(runtime_dir, "omaview", "window.sock")
+            sock_path = os.path.join(runtime_dir, "omaview", OFFSCREEN_SOCKET)
             proc_a = proc_b = None
             try:
                 proc_a = subprocess.Popen(

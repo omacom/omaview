@@ -133,7 +133,11 @@ int main(int argc, char *argv[]) {
         backend.open(files);
     } else if (!files.isEmpty()) {
         deferredOpen = QObject::connect(
-            window, &QQuickWindow::frameSwapped, &backend, [&backend, files] { backend.open(files); },
+            window, &QQuickWindow::frameSwapped, &backend,
+            [&backend, files, initialSuperseded] {
+                if (!*initialSuperseded)
+                    backend.open(files);
+            },
             Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
     }
     if (measure) {

@@ -24,6 +24,8 @@ QStringList normalizeOpenPaths(const QStringList &arguments, const QString &work
 
 // Private per-user, per-display Unix socket path under the runtime directory.
 QString defaultReuseSocketPath();
+QString defaultReuseSocketPath(const QString &platformName, const QByteArray &waylandDisplay,
+                               const QByteArray &x11Display);
 
 // Opt-in local dispatch to reuse an existing viewer window for the same user.
 // Never touches the socket until activate() is called.

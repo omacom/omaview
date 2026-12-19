@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -222,6 +223,12 @@ SendStatus sendRequest(const QString &socketPath, const QByteArray &frame, int t
     return SendStatus::Failed;
 }
 
+QString taggedSocket(const char *prefix, const QByteArray &value) {
+    const QByteArray tag =
+        QCryptographicHash::hash(QByteArray(prefix) + ':' + value, QCryptographicHash::Sha256).toHex().left(12);
+    return QStringLiteral("%1-%2.sock").arg(QLatin1String(prefix), QString::fromLatin1(tag));
+}
+
 }  // namespace
 
 LaunchArguments parseLaunchArguments(const QStringList &arguments) {
@@ -266,18 +273,26 @@ QStringList normalizeOpenPaths(const QStringList &arguments, const QString &work
 }
 
 QString defaultReuseSocketPath() {
+    return defaultReuseSocketPath(QGuiApplication::platformName(), qgetenv("WAYLAND_DISPLAY"), qgetenv("DISPLAY"));
+}
+
+QString defaultReuseSocketPath(const QString &platformName, const QByteArray &waylandDisplay,
+                               const QByteArray &x11Display) {
     const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (runtime.isEmpty())
         return {};
-    const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
-    const QByteArray x11 = qgetenv("DISPLAY");
     QString fileName = QStringLiteral("window.sock");
-    if (!wayland.isEmpty()) {
-        const QByteArray tag = QCryptographicHash::hash("w:" + wayland, QCryptographicHash::Sha256).toHex().left(12);
-        fileName = QStringLiteral("w-%1.sock").arg(QString::fromLatin1(tag));
-    } else if (!x11.isEmpty()) {
-        const QByteArray tag = QCryptographicHash::hash("x:" + x11, QCryptographicHash::Sha256).toHex().left(12);
-        fileName = QStringLiteral("x-%1.sock").arg(QString::fromLatin1(tag));
+    if (platformName.startsWith(QLatin1String("wayland"))) {
+        fileName = !waylandDisplay.isEmpty() ? taggedSocket("w", waylandDisplay)
+                                             : taggedSocket("p", platformName.toUtf8());
+    } else if (platformName == QLatin1String("xcb")) {
+        fileName = !x11Display.isEmpty() ? taggedSocket("x", x11Display) : taggedSocket("p", platformName.toUtf8());
+    } else if (!platformName.isEmpty()) {
+        fileName = taggedSocket("p", platformName.toUtf8());
+    } else if (!waylandDisplay.isEmpty()) {
+        fileName = taggedSocket("w", waylandDisplay);
+    } else if (!x11Display.isEmpty()) {
+        fileName = taggedSocket("x", x11Display);
     }
     return QDir(runtime).filePath(QStringLiteral("omaview/") + fileName);
 }
