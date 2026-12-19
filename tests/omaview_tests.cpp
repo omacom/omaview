@@ -22,6 +22,14 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <cstring>
+
+#ifdef Q_OS_UNIX
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 
 #include "backend.h"
 #include "cli.h"
@@ -33,6 +41,7 @@
 #include "playlist.h"
 #include "positions.h"
 #include "probe.h"
+#include "reuse.h"
 #include "subtitles.h"
 #include "theme.h"
 #include "translator.h"
@@ -1098,6 +1107,366 @@ private slots:
             }
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void reuseArgumentsAndPaths() {
+        auto parsed = parseLaunchArguments({"photo.jpg"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"photo.jpg"}));
+
+        parsed = parseLaunchArguments({"open", "a.jpg", "b.jpg"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"a.jpg", "b.jpg"}));
+
+        parsed = parseLaunchArguments({"--reuse-window", "photo.jpg"});
+        QVERIFY(parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"photo.jpg"}));
+
+        parsed = parseLaunchArguments({"open", "--reuse-window", "photo.jpg"});
+        QVERIFY(parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"photo.jpg"}));
+
+        parsed = parseLaunchArguments({"--reuse-window", "open", "photo.jpg"});
+        QVERIFY(parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"photo.jpg"}));
+
+        parsed = parseLaunchArguments({"open", "photo.jpg", "--reuse-window"});
+        QVERIFY(parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"photo.jpg"}));
+
+        parsed = parseLaunchArguments({"--reuse-window"});
+        QVERIFY(parsed.reuseWindow);
+        QVERIFY(parsed.files.isEmpty());
+
+        parsed = parseLaunchArguments({"--reuse-window", "open"});
+        QVERIFY(parsed.reuseWindow);
+        QVERIFY(parsed.files.isEmpty());
+
+        parsed = parseLaunchArguments({"--", "--reuse-window"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"--reuse-window"}));
+
+        parsed = parseLaunchArguments({"open", "--", "--reuse-window"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"--reuse-window"}));
+
+        parsed = parseLaunchArguments({"--reuse-window", "--", "--reuse-window"});
+        QVERIFY(parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"--reuse-window"}));
+
+        parsed = parseLaunchArguments({"--", "open", "photo.jpg"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"open", "photo.jpg"}));
+
+        parsed = parseLaunchArguments({"--reuse-window", "--", "open", "photo.jpg"});
+        QVERIFY(parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"open", "photo.jpg"}));
+
+        parsed = parseLaunchArguments({"open", "open"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"open"}));
+
+        parsed = parseLaunchArguments({"a.jpg", "open"});
+        QVERIFY(!parsed.reuseWindow);
+        QCOMPARE(parsed.files, QStringList({"a.jpg", "open"}));
+
+        QTemporaryDir base;
+        QVERIFY(base.isValid());
+        const QString work = base.filePath("work");
+        QVERIFY(QDir().mkpath(work + "/sub"));
+        const QStringList normalized = normalizeOpenPaths(
+            {"a.jpg", "./sub/../b.png", ".", "file://" + work + "/my%20pic.jpg", "https://example.com/stream.mp4"},
+            work);
+        QCOMPARE(normalized, QStringList({work + "/a.jpg", work + "/b.png", work, work + "/my pic.jpg",
+                                          "https://example.com/stream.mp4"}));
+    }
+
+    void reuseDispatchBoundsAndSafety() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString socketDir = dir.filePath("omaview");
+        const QString socketPath = socketDir + "/window.sock";
+
+        WindowReuse server(socketPath, 200);
+        QCOMPARE(server.activate({}), WindowReuse::Result::Primary);
+        QVERIFY(server.isListening());
+
+#ifdef Q_OS_UNIX
+        struct stat dirStat{};
+        QCOMPARE(::lstat(QFile::encodeName(socketDir).constData(), &dirStat), 0);
+        QVERIFY(S_ISDIR(dirStat.st_mode));
+        QCOMPARE(int(dirStat.st_mode & 0777), 0700);
+        struct stat sockStat{};
+        QCOMPARE(::lstat(QFile::encodeName(socketPath).constData(), &sockStat), 0);
+        QVERIFY(S_ISSOCK(sockStat.st_mode));
+        QCOMPARE(int(sockStat.st_mode & 0777), 0700);
+#endif
+
+        QSignalSpy opened(&server, &WindowReuse::openRequested);
+
+        // Oversize frame header is rejected immediately without emitting openRequested.
+        {
+            QLocalSocket bad;
+            bad.connectToServer(socketPath);
+            QTRY_COMPARE(bad.state(), QLocalSocket::ConnectedState);
+            QByteArray header(4, Qt::Uninitialized);
+            qToBigEndian<quint32>(quint32(WindowReuse::maxPayloadBytes + 1), reinterpret_cast<uchar *>(header.data()));
+            bad.write(header);
+            bad.flush();
+            QTRY_COMPARE(bad.state(), QLocalSocket::UnconnectedState);
+            QCOMPARE(opened.count(), 0);
+        }
+
+        // Malformed JSON and invalid schema are rejected with ERR and do not emit openRequested.
+        for (const QByteArray &payload : {QByteArray("{broken"), QByteArray("{\"v\":2,\"files\":[]}"),
+                                          QByteArray("{\"v\":1,\"files\":[42]}")}) {
+            QLocalSocket bad;
+            bad.connectToServer(socketPath);
+            QTRY_COMPARE(bad.state(), QLocalSocket::ConnectedState);
+            QByteArray frame(4 + payload.size(), Qt::Uninitialized);
+            qToBigEndian<quint32>(quint32(payload.size()), reinterpret_cast<uchar *>(frame.data()));
+            std::memcpy(frame.data() + 4, payload.constData(), size_t(payload.size()));
+            bad.write(frame);
+            bad.flush();
+            QTRY_COMPARE(bad.state(), QLocalSocket::UnconnectedState);
+            QCOMPARE(opened.count(), 0);
+        }
+
+        // A stalled client must not block a subsequent valid request and must time out.
+        {
+            QLocalSocket stalled;
+            stalled.connectToServer(socketPath);
+            QTRY_COMPARE(stalled.state(), QLocalSocket::ConnectedState);
+            stalled.write(QByteArray("\x00\x00", 2));
+            stalled.flush();
+
+            QLocalSocket good;
+            good.connectToServer(socketPath);
+            QTRY_COMPARE(good.state(), QLocalSocket::ConnectedState);
+            const QByteArray payload = "{\"v\":1,\"files\":[\"/tmp/ok.png\"]}";
+            QByteArray frame(4 + payload.size(), Qt::Uninitialized);
+            qToBigEndian<quint32>(quint32(payload.size()), reinterpret_cast<uchar *>(frame.data()));
+            std::memcpy(frame.data() + 4, payload.constData(), size_t(payload.size()));
+            good.write(frame);
+            good.flush();
+
+            QTRY_COMPARE(opened.count(), 1);
+            QCOMPARE(opened.takeFirst().first().toStringList(), QStringList({"/tmp/ok.png"}));
+            QTRY_COMPARE_WITH_TIMEOUT(stalled.state(), QLocalSocket::UnconnectedState, 2000);
+        }
+
+        // Sender-side file count bound falls back cleanly instead of truncating.
+        {
+            QStringList huge;
+            huge.reserve(WindowReuse::maxFiles + 1);
+            for (int i = 0; i <= WindowReuse::maxFiles; ++i)
+                huge << QStringLiteral("/tmp/f%1.png").arg(i);
+            WindowReuse client(socketPath, 200);
+            QCOMPARE(client.activate(huge), WindowReuse::Result::Fallback);
+        }
+
+        server.stop();
+        QVERIFY(!server.isListening());
+
+#ifdef Q_OS_UNIX
+        // Symlink parent directory is refused.
+        {
+            const QString target = dir.filePath("real-target");
+            const QString link = dir.filePath("link-dir");
+            QCOMPARE(::mkdir(QFile::encodeName(target).constData(), 0700), 0);
+            QCOMPARE(::symlink(QFile::encodeName(target).constData(), QFile::encodeName(link).constData()), 0);
+            WindowReuse unsafe(link + "/window.sock", 200);
+            QCOMPARE(unsafe.activate({}), WindowReuse::Result::Fallback);
+            QVERIFY(!QFileInfo::exists(target + "/window.sock"));
+        }
+
+        // Preexisting 0755 directory is rejected without changing its permissions.
+        {
+            const QString wideDir = dir.filePath("wide-dir");
+            QCOMPARE(::mkdir(QFile::encodeName(wideDir).constData(), 0755), 0);
+            QCOMPARE(::chmod(QFile::encodeName(wideDir).constData(), 0755), 0);
+            WindowReuse wide(wideDir + "/window.sock", 200);
+            QCOMPARE(wide.activate({}), WindowReuse::Result::Fallback);
+            QVERIFY(!wide.isListening());
+            struct stat wideStat{};
+            QCOMPARE(::lstat(QFile::encodeName(wideDir).constData(), &wideStat), 0);
+            QCOMPARE(int(wideStat.st_mode & 0777), 0755);
+            QVERIFY(!QFileInfo::exists(wideDir + "/window.sock"));
+        }
+
+        // Sentinel regular file at window.sock is never replaced or modified.
+        {
+            const QString fileDir = dir.filePath("sentinel-file");
+            QCOMPARE(::mkdir(QFile::encodeName(fileDir).constData(), 0700), 0);
+            const QString sentinel = fileDir + "/window.sock";
+            QVERIFY(write(sentinel, "keep-me"));
+            struct stat before{};
+            QCOMPARE(::lstat(QFile::encodeName(sentinel).constData(), &before), 0);
+
+            WindowReuse blocked(sentinel, 200);
+            QCOMPARE(blocked.activate({}), WindowReuse::Result::Fallback);
+            QVERIFY(!blocked.isListening());
+
+            struct stat after{};
+            QCOMPARE(::lstat(QFile::encodeName(sentinel).constData(), &after), 0);
+            QVERIFY(S_ISREG(after.st_mode));
+            QCOMPARE(after.st_ino, before.st_ino);
+            QFile check(sentinel);
+            QVERIFY(check.open(QIODevice::ReadOnly));
+            QCOMPARE(check.readAll(), QByteArray("keep-me"));
+        }
+
+        // Sentinel symlink (both live-target and dangling) at window.sock is never replaced.
+        {
+            const QString linkDir = dir.filePath("sentinel-link");
+            QCOMPARE(::mkdir(QFile::encodeName(linkDir).constData(), 0700), 0);
+            const QString target = dir.filePath("sentinel-target.txt");
+            QVERIFY(write(target, "untouched"));
+            const QString linkSock = linkDir + "/window.sock";
+            QCOMPARE(::symlink(QFile::encodeName(target).constData(), QFile::encodeName(linkSock).constData()), 0);
+
+            WindowReuse blocked(linkSock, 200);
+            QCOMPARE(blocked.activate({}), WindowReuse::Result::Fallback);
+            QVERIFY(!blocked.isListening());
+
+            struct stat linkStat{};
+            QCOMPARE(::lstat(QFile::encodeName(linkSock).constData(), &linkStat), 0);
+            QVERIFY(S_ISLNK(linkStat.st_mode));
+            QFile check(target);
+            QVERIFY(check.open(QIODevice::ReadOnly));
+            QCOMPARE(check.readAll(), QByteArray("untouched"));
+
+            const QString dangling = linkDir + "/dangling.sock";
+            QCOMPARE(::symlink(QFile::encodeName(dir.filePath("missing-target")).constData(),
+                               QFile::encodeName(dangling).constData()),
+                     0);
+            WindowReuse blockedDangling(dangling, 200);
+            QCOMPARE(blockedDangling.activate({}), WindowReuse::Result::Fallback);
+            QVERIFY(!blockedDangling.isListening());
+            struct stat danglingStat{};
+            QCOMPARE(::lstat(QFile::encodeName(dangling).constData(), &danglingStat), 0);
+            QVERIFY(S_ISLNK(danglingStat.st_mode));
+        }
+
+        // Stale dead socket file (as left after SIGKILL) is recovered safely.
+        {
+            const QString stalePath = socketDir + "/stale.sock";
+            const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+            QVERIFY(fd >= 0);
+            sockaddr_un addr{};
+            addr.sun_family = AF_UNIX;
+            const QByteArray encoded = QFile::encodeName(stalePath);
+            QVERIFY(encoded.size() < qsizetype(sizeof(addr.sun_path)));
+            std::memcpy(addr.sun_path, encoded.constData(), size_t(encoded.size()));
+            QCOMPARE(::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)), 0);
+            ::close(fd);
+
+            WindowReuse recovered(stalePath, 200);
+            QCOMPARE(recovered.activate({}), WindowReuse::Result::Primary);
+            QVERIFY(recovered.isListening());
+            recovered.stop();
+        }
+#endif
+
+        // A live server that does not reply must not be unlinked or taken over.
+        {
+            const QString hungPath = socketDir + "/hung.sock";
+            QLocalServer hung;
+            hung.setSocketOptions(QLocalServer::UserAccessOption);
+            QVERIFY(hung.listen(hungPath));
+            WindowReuse contender(hungPath, 150);
+            QCOMPARE(contender.activate({"/tmp/a.png"}), WindowReuse::Result::Fallback);
+            QVERIFY(!contender.isListening());
+            QVERIFY(hung.isListening());
+            QVERIFY(QFileInfo::exists(hungPath));
+            hung.close();
+        }
+    }
+
+    void reuseTwoProcessBackendDispatch() {
+        const QString binary = QCoreApplication::applicationDirPath() + "/omaview";
+        QVERIFY2(QFileInfo::exists(binary), "omaview binary must be built next to omaview_tests");
+
+        QTemporaryDir root, runtime;
+        QVERIFY(root.isValid());
+        QVERIFY(runtime.isValid());
+
+        const QString dir1 = root.filePath("dir1");
+        const QString dir2 = root.filePath("dir2");
+        const QString sub = dir2 + "/sub";
+        QVERIFY(QDir().mkpath(dir1));
+        QVERIFY(QDir().mkpath(sub));
+
+        QImage img(16, 16, QImage::Format_RGB32);
+        img.fill(Qt::darkGreen);
+        QVERIFY(img.save(dir1 + "/first.png"));
+        QVERIFY(img.save(dir2 + "/second.png"));
+        QVERIFY(img.save(dir2 + "/third.png"));
+        QVERIFY(img.save(sub + "/fourth.png"));
+
+        Backend::Options options;
+        options.positionsPath = root.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({dir1 + "/first.png"});
+        QTRY_COMPARE(backend.filePath(), dir1 + "/first.png");
+
+        WindowReuse server(runtime.filePath("omaview/window.sock"));
+        QCOMPARE(server.activate({dir1 + "/first.png"}), WindowReuse::Result::Primary);
+
+        int raises = 0;
+        connect(&server, &WindowReuse::openRequested, &backend, [&](const QStringList &incoming) {
+            ++raises;
+            if (!incoming.isEmpty())
+                backend.open(incoming);
+        });
+
+        auto runSender = [&](const QStringList &args, const QString &cwd) {
+            QProcess process;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.remove("WAYLAND_DISPLAY");
+            env.remove("DISPLAY");
+            env.remove("HYPRLAND_INSTANCE_SIGNATURE");
+            env.insert("QT_QPA_PLATFORM", "offscreen");
+            env.insert("XDG_RUNTIME_DIR", runtime.path());
+            env.insert("HOME", root.filePath("home"));
+            env.insert("XDG_STATE_HOME", root.filePath("state"));
+            env.insert("XDG_CACHE_HOME", root.filePath("cache"));
+            process.setProcessEnvironment(env);
+            process.setWorkingDirectory(cwd);
+            process.start(binary, args);
+            QVERIFY2(process.waitForStarted(5000), qPrintable(process.errorString()));
+            QTRY_COMPARE_WITH_TIMEOUT(process.state(), QProcess::NotRunning, 10000);
+            QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(process.exitCode(), 0);
+        };
+
+        // Caller-relative path from a different working directory opens file and loads its siblings.
+        runSender({"--reuse-window", "./sub/../second.png"}, dir2);
+        QTRY_COMPARE(backend.filePath(), dir2 + "/second.png");
+        QTRY_COMPARE(backend.playlist(), QStringList({dir2 + "/second.png", dir2 + "/third.png"}));
+        QCOMPARE(raises, 1);
+
+        // Multiple relative files preserve explicit playlist order.
+        runSender({"open", "--reuse-window", "third.png", "second.png"}, dir2);
+        QTRY_COMPARE(backend.filePath(), dir2 + "/third.png");
+        QCOMPARE(backend.playlist(), QStringList({dir2 + "/third.png", dir2 + "/second.png"}));
+        QCOMPARE(raises, 2);
+
+        // Relative folder opens as grid.
+        QSignalSpy folderOpened(&backend, &Backend::folderOpened);
+        runSender({"--reuse-window", "sub"}, dir2);
+        QTRY_COMPARE(folderOpened.count(), 1);
+        QTRY_COMPARE(backend.filePath(), sub + "/fourth.png");
+        QCOMPARE(raises, 3);
+
+        // Empty --reuse-window raises without replacing current media.
+        runSender({"--reuse-window"}, dir1);
+        QTRY_COMPARE(raises, 4);
+        QCOMPARE(backend.filePath(), sub + "/fourth.png");
+
+        server.stop();
     }
 
 };

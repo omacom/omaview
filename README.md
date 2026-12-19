@@ -28,6 +28,8 @@ Videos play through ffmpeg: Qt Multimedia's FFmpeg backend decodes, on the GPU w
 
 `omaview photo.jpg` (or `omaview open photo.jpg`) opens a file with the others in its folder to step through. A photo's folder brings its pictures and videos, a song's its songs and videos, and a video's everything, but songs and pictures never mix: an album doesn't show its cover as a track. Several files given at once are the playlist, in that order. A folder (`omaview ~/Pictures`) opens as the grid of its pictures and videos, or of its songs and videos when it holds more songs than pictures, as an album with its cover does.
 
+By default, each launch opens a separate window. Pass `--reuse-window` (`omaview --reuse-window photo.jpg` or `omaview open --reuse-window photo.jpg`) to reuse an existing opted-in viewer window for the current user and display, or start one if none is running. Windows opened without `--reuse-window` stay separate and are never taken over. To opt in from a file manager or launcher without changing the default desktop entry, copy `omaview.desktop` to `~/.local/share/applications/omaview.desktop` with `Exec=omaview open --reuse-window %F`. Use `--` before a filename that starts with `--`.
+
 These need no display, take `--json`, and exit 0 or 1 with the reason on stderr:
 
 - `omaview info <file>` — a video's duration, streams, chapters and where Omaview would resume, or a picture's size, format and camera details.

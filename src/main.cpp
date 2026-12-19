@@ -22,6 +22,7 @@
 #include "mpris.h"
 #include "playlist.h"
 #include "probe.h"
+#include "reuse.h"
 #include "thumbnails.h"
 #include "theme.h"
 #include "translator.h"
@@ -42,6 +43,17 @@ int main(int argc, char *argv[]) {
         return runCli(app.arguments());
     if (help)
         return runCli({app.arguments().first(), "help"});
+
+    // `omaview open a.mkv` and `omaview a.mkv`, which launchers use, alike.
+    const LaunchArguments launch = parseLaunchArguments(app.arguments().mid(1));
+    QStringList files = launch.files;
+
+    WindowReuse reuse;
+    if (launch.reuseWindow) {
+        files = normalizeOpenPaths(files, QDir::currentPath());
+        if (reuse.activate(files) == WindowReuse::Result::Dispatched)
+            return 0;
+    }
 
     // Matches the window to omaview.desktop, so the compositor (Wayland
     // app_id) and the launcher pick up the installed icon. The compiled-in
@@ -70,10 +82,6 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("idle", &idle);
-    // `omaview open a.mkv` and `omaview a.mkv`, which launchers use, alike.
-    QStringList files = app.arguments().mid(1);
-    if (!files.isEmpty() && files.first() == "open")
-        files.removeFirst();
     // A picture never starts the player, so it opens before the window
     // shows, which then waits for it.
     const bool picture = !files.isEmpty() && playlist::picture(files.first());
@@ -97,13 +105,20 @@ int main(int argc, char *argv[]) {
                      [&backend, window] { backend.setRhi(window->rhi()); }, Qt::DirectConnection);
     QObject::connect(window, &QQuickWindow::sceneGraphInvalidated, window,
                      [&backend] { backend.setRhi(nullptr); }, Qt::DirectConnection);
-    QObject::connect(&backend, &Backend::raiseRequested, window, [window] {
-        window->show();
+    auto raiseWindow = [window] {
+        if (window->visibility() == QWindow::Minimized)
+            window->showNormal();
+        else
+            window->show();
         window->raise();
         window->requestActivate();
-    });
+    };
+    QObject::connect(&backend, &Backend::raiseRequested, window, raiseWindow);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &reuse, &WindowReuse::stop);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &backend, &Backend::close);
 
+    QMetaObject::Connection deferredOpen;
+    auto initialSuperseded = std::make_shared<bool>(false);
     // A video or a song opens once the window has drawn, since starting the
     // player probes the GPU's decoders on this thread. A picture, and a
     // folder, which is listed before its grid shows, open while it's hidden.
@@ -116,26 +131,42 @@ int main(int argc, char *argv[]) {
                 hold.reset();
         });
         backend.open(files);
+    } else if (!files.isEmpty()) {
+        deferredOpen = QObject::connect(
+            window, &QQuickWindow::frameSwapped, &backend, [&backend, files] { backend.open(files); },
+            Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
     }
-    else if (!files.isEmpty())
-        QObject::connect(window, &QQuickWindow::frameSwapped, &backend, [&backend, files] { backend.open(files); },
-                         Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
     if (measure) {
         QPointer<QQuickWindow> target(window);
-        (void)QtConcurrent::run([target, path = firstUrl.toLocalFile()] {
+        (void)QtConcurrent::run([target, path = firstUrl.toLocalFile(), initialSuperseded] {
             const probe::Info info = probe::run(path, 3000);
             const probe::Stream *video = info.video();
             QSize size = video ? QSize(video->width, video->height) : QSize();
             if (video && std::abs(video->rotation) % 180 == 90)
                 size.transpose();
             const bool song = info.ok() && !video;
-            QMetaObject::invokeMethod(qApp, [target, size, song] {
-                if (target)
+            QMetaObject::invokeMethod(qApp, [target, size, song, initialSuperseded] {
+                if (target && !*initialSuperseded)
                     QMetaObject::invokeMethod(target, "openAt", Q_ARG(QVariant, size.width()),
                                               Q_ARG(QVariant, size.height()), Q_ARG(QVariant, song));
             }, Qt::QueuedConnection);
         });
     }
+
+    QObject::connect(
+        &reuse, &WindowReuse::openRequested, window,
+        [&backend, window, raiseWindow, deferredOpen, initialSuperseded](const QStringList &incoming) mutable {
+            window->setProperty("holding", false);
+            if (!incoming.isEmpty()) {
+                *initialSuperseded = true;
+                if (deferredOpen) {
+                    QObject::disconnect(deferredOpen);
+                    deferredOpen = {};
+                }
+                backend.open(incoming);
+            }
+            raiseWindow();
+        });
 
     return app.exec();
 }
