@@ -239,6 +239,48 @@ private slots:
         close(w);
     }
 
+    void playlistKeepsRenderedVideoColours() {
+        if (QGuiApplication::platformName() == "offscreen")
+            QSKIP("Run this test on Wayland to exercise Qt Quick's video shaders");
+
+        const auto bt709 = m_dir.filePath("bt709.mkv");
+        const auto bt601 = m_dir.filePath("bt601.mkv");
+        for (const auto &path : {bt709, bt601}) {
+            const auto matrix = path == bt709 ? "bt709" : "smpte170m";
+            QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i",
+                         "smptebars=size=320x180:rate=12:duration=20", "-c:v", "ffv1", "-pix_fmt", "yuv420p",
+                         "-color_range", "tv", "-colorspace", matrix, path}), 0);
+        }
+
+        auto greenBar = [](Window *w) {
+            const QImage image = w->window->grabWindow();
+            return image.isNull() ? QColor() : image.pixelColor(image.width() / 2, image.height() / 2);
+        };
+        auto showsGreen = [](const QColor &colour) {
+            return colour.isValid() && colour.green() > 100 && colour.red() < 40 && colour.blue() < 40;
+        };
+
+        auto w = open(m_dir.filePath("fresh-colours"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({bt601});
+        QTRY_VERIFY(showsGreen(greenBar(w.get())));
+        const QColor fresh = greenBar(w.get());
+        close(w);
+
+        w = open(m_dir.filePath("playlist-colours"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({bt709, bt601});
+        QTRY_VERIFY(showsGreen(greenBar(w.get())));
+        QVERIFY(greenBar(w.get()) != fresh);
+        QTest::keyClick(w->window, Qt::Key_N);
+        QTRY_COMPARE(w->backend->fileName(), QString("bt601.mkv"));
+        QTRY_COMPARE(greenBar(w.get()), fresh);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void emptyWindowSaysWhatToDo() {
         auto w = open(m_dir.filePath("empty"));
         QVERIFY(w->window);
