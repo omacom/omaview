@@ -15,6 +15,7 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <optional>
 
 #include "backend.h"
 #include "filepicker.h"
@@ -79,7 +80,7 @@ class UiTests : public QObject {
         QStringList warnings;
     };
 
-    std::unique_ptr<Window> open(const QString &state) {
+    std::unique_ptr<Window> open(const QString &state, std::optional<bool> overlayGradients = std::nullopt) {
         auto w = std::make_unique<Window>();
         QDir().mkpath(state);
         w->translator = std::make_unique<Translator>(state + "/language");
@@ -91,6 +92,7 @@ class UiTests : public QObject {
         options.audio = false;
         options.picker = w->picker.get();
         options.previewDelayMs = 0;
+        options.overlayGradients = overlayGradients;
         w->backend = std::make_unique<Backend>(options);
         w->idle = std::make_unique<IdleInhibitor>();
         w->engine = std::make_unique<QQmlApplicationEngine>();
@@ -773,6 +775,137 @@ private slots:
         auto *error = find<QQuickItem>(w.get(), "error");
         QTRY_VERIFY(error->isVisible());
         shot(w.get(), "6-error");
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void overlayGradientsCanBeHidden() {
+        const QString state = m_dir.filePath("gradients");
+        auto w = open(state);
+        QVERIFY(w->window);
+        w->window->resize(960, 540);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
+        QTRY_VERIFY(w->window->property("sized").toBool() && w->window->property("reshaped").toBool());
+        w->backend->pause();
+        QTRY_VERIFY(!w->backend->playing());
+
+        // Default behavior: both top and bottom overlay gradients are shown.
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QTRY_COMPARE(overlay->property("item").value<QQuickItem *>()->opacity(), 1.0);
+        QVERIFY(w->backend->overlayGradients());
+        auto *topGradient = findItem(w->window->contentItem(), "topOverlayGradient");
+        auto *bottomGradient = findItem(w->window->contentItem(), "bottomOverlayGradient");
+        QVERIFY(topGradient && bottomGradient);
+        QTRY_VERIFY(topGradient->isVisible() && bottomGradient->isVisible());
+        QTRY_COMPARE(topGradient->opacity(), 1.0);
+        QTRY_COMPARE(bottomGradient->opacity(), 1.0);
+
+        // Pressing G hides only the gradient rectangles without resizing the
+        // window or breaking control interactivity.
+        const QSize sizeBefore = w->window->size();
+        QTest::keyClick(w->window, Qt::Key_G);
+        QVERIFY(!w->backend->overlayGradients());
+        QTRY_VERIFY(!topGradient->isVisible());
+        QTRY_VERIFY(!bottomGradient->isVisible());
+        QCOMPARE(w->window->size(), sizeBefore);
+
+        auto *keysButton = findItem(w->window->contentItem(), "keysButton");
+        QVERIFY(keysButton && keysButton->isVisible());
+        QTRY_VERIFY(w->window->contentItem()->width() == w->window->width() && keysButton->width() > 0);
+        QTest::mouseClick(w->window, Qt::LeftButton, {},
+                          keysButton->mapToScene(QPointF(keysButton->width() / 2, keysButton->height() / 2)).toPoint());
+        auto *help = find<QObject>(w.get(), "help");
+        QTRY_VERIFY(help->property("opened").toBool());
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+
+        // Bare-mode hover still reveals the timeline without showing the
+        // bottom-edge gradient rectangle.
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(!overlay->property("item").value<QQuickItem *>());
+        auto *line = find<QQuickItem>(w.get(), "progressLine");
+        auto *edgeGradient = find<QQuickItem>(w.get(), "bottomEdgeGradient");
+        QVERIFY(line && edgeGradient);
+        QTest::mouseMove(w->window, QPoint(5, w->window->height() / 2));
+        QTest::mouseMove(w->window, QPoint(w->window->width() / 2, w->window->height() - 10));
+        QTRY_VERIFY(line->property("expanded").toBool());
+        QVERIFY(!edgeGradient->isVisible());
+        QTest::keyClick(w->window, Qt::Key_G);
+        QTRY_VERIFY(edgeGradient->isVisible());
+        QTest::keyClick(w->window, Qt::Key_G);
+        QTRY_VERIFY(!edgeGradient->isVisible());
+
+        // Bringing the controls back with Tab keeps the gradients hidden.
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        topGradient = findItem(w->window->contentItem(), "topOverlayGradient");
+        bottomGradient = findItem(w->window->contentItem(), "bottomOverlayGradient");
+        QVERIFY(topGradient && bottomGradient);
+        QVERIFY(!topGradient->isVisible());
+        QVERIFY(!bottomGradient->isVisible());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+
+        // The preference is remembered on the next window (pictures too), and
+        // G brings the gradients back.
+        const QString photoDir = m_dir.filePath("gradients-photos");
+        QVERIFY(QDir().mkpath(photoDir));
+        const QString photo = photoDir + "/bright.png";
+        QImage image(640, 480, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(photo));
+
+        w = open(state);
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->backend->open({photo});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        overlay = find<QQuickItem>(w.get(), "overlay");
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QVERIFY(!w->backend->overlayGradients());
+        topGradient = findItem(w->window->contentItem(), "topOverlayGradient");
+        bottomGradient = findItem(w->window->contentItem(), "bottomOverlayGradient");
+        QVERIFY(topGradient && bottomGradient);
+        QVERIFY(!topGradient->isVisible());
+        QVERIFY(!bottomGradient->isVisible());
+
+        // Keyboard shortcuts still work and G restores the gradients.
+        QTest::keyClick(w->window, Qt::Key_Plus);
+        QVERIFY(!view->property("fitted").toBool());
+        QTest::keyClick(w->window, Qt::Key_0);
+        QVERIFY(view->property("fitted").toBool());
+        QTest::keyClick(w->window, Qt::Key_G);
+        QVERIFY(w->backend->overlayGradients());
+        QTRY_VERIFY(topGradient->isVisible() && bottomGradient->isVisible());
+        QTRY_COMPARE(topGradient->opacity(), 1.0);
+        QTRY_COMPARE(bottomGradient->opacity(), 1.0);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+
+        // CLI override hides gradients for one window without changing saved state.
+        w = open(state, false);
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({photo});
+        view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        overlay = find<QQuickItem>(w.get(), "overlay");
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QVERIFY(!w->backend->overlayGradients());
+        topGradient = findItem(w->window->contentItem(), "topOverlayGradient");
+        bottomGradient = findItem(w->window->contentItem(), "bottomOverlayGradient");
+        QVERIFY(topGradient && bottomGradient);
+        QVERIFY(!topGradient->isVisible());
+        QVERIFY(!bottomGradient->isVisible());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }

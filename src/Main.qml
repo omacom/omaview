@@ -80,6 +80,7 @@ ApplicationWindow {
         { keys: "Ctrl+M", action: qsTr("Every file in the folder") },
         { keys: "Ctrl++  Ctrl+−", action: qsTr("Bigger or smaller tiles") },
         { keys: "Tab", action: qsTr("Show or hide the controls") },
+        { keys: "G", action: qsTr("Show or hide the overlay gradients") },
         { keys: "F", action: qsTr("Fullscreen") },
         { keys: "I", action: qsTr("What's in the file") },
         { keys: "Ctrl+C", action: qsTr("Copy the picture or the frame") },
@@ -389,6 +390,7 @@ ApplicationWindow {
         onActivated: backend.cycleAudio()
     }
     Shortcut { sequence: "Tab"; onActivated: win.overlayShown = !win.overlayShown }
+    Shortcut { sequence: "G"; onActivated: backend.toggleOverlayGradients() }
     Shortcut { sequence: "F"; onActivated: win.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
@@ -689,8 +691,9 @@ ApplicationWindow {
             height: 40
             HoverHandler { id: edgeHover }
             Rectangle {
+                objectName: "bottomEdgeGradient"
                 anchors.fill: parent
-                visible: bareTimeline.expanded
+                visible: bareTimeline.expanded && backend.overlayGradients
                 gradient: Gradient {
                     GradientStop { position: 0; color: "transparent" }
                     GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.6) }

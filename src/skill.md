@@ -29,8 +29,9 @@ The exact frame at that time, at the video's own resolution, as a PNG. `--at` ta
 ## Showing something to the user
 
 ```bash
-omaview open photo.jpg          # one file opens with its folder to step through
-omaview open a.mkv b.jpg        # several files are the playlist, in that order
+omaview open photo.jpg                         # one file opens with its folder to step through
+omaview open a.mkv b.jpg                       # several files are the playlist, in that order
+omaview open --no-overlay-gradients photo.jpg  # hide the top and bottom overlay gradients
 ```
 
 This opens a window on the user's desktop; only do it when they asked to see something.

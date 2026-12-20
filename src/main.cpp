@@ -56,8 +56,14 @@ int main(int argc, char *argv[]) {
     Translator translator;
     app.installTranslator(&translator);
 
+    // `omaview open a.mkv` and `omaview a.mkv`, which launchers use, alike.
+    const ViewerArgs viewerArgs = parseViewerArgs(app.arguments().mid(1));
+    const QStringList &files = viewerArgs.files;
+
     Theme theme;
-    Backend backend;
+    Backend::Options backendOptions;
+    backendOptions.overlayGradients = viewerArgs.overlayGradients;
+    Backend backend(backendOptions);
     backend.setLanguage(translator.language());
     QObject::connect(&translator, &Translator::changed, &backend,
                      [&] { backend.setLanguage(translator.language()); });
@@ -70,10 +76,6 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("idle", &idle);
-    // `omaview open a.mkv` and `omaview a.mkv`, which launchers use, alike.
-    QStringList files = app.arguments().mid(1);
-    if (!files.isEmpty() && files.first() == "open")
-        files.removeFirst();
     // A picture never starts the player, so it opens before the window
     // shows, which then waits for it.
     const bool picture = !files.isEmpty() && playlist::picture(files.first());

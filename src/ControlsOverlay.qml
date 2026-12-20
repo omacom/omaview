@@ -19,6 +19,10 @@ Item {
     readonly property bool medium: width >= 720
 
     Rectangle {
+        objectName: "topOverlayGradient"
+        visible: opacity > 0
+        opacity: backend.overlayGradients ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -29,6 +33,10 @@ Item {
         }
     }
     Rectangle {
+        objectName: "bottomOverlayGradient"
+        visible: opacity > 0
+        opacity: backend.overlayGradients ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -48,6 +56,8 @@ Item {
         Text {
             text: backend.title
             color: "white"
+            style: backend.overlayGradients ? Text.Normal : Text.Raised
+            styleColor: Qt.rgba(0, 0, 0, 0.75)
             font.pixelSize: 17
             font.weight: Font.Medium
             elide: Text.ElideRight
@@ -109,6 +119,8 @@ Item {
                 text: qsTr("%1 of %2").arg((backend.playlistIndex + 1).toLocaleString(Qt.locale(), 'f', 0))
                                       .arg(backend.playlistCount.toLocaleString(Qt.locale(), 'f', 0))
                 color: "white"
+                style: backend.overlayGradients ? Text.Normal : Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.75)
                 font.pixelSize: 13
             }
             ControlButton {
@@ -226,6 +238,8 @@ Item {
                 text: backend.duration > 0 ? Format.clock(backend.position) + "  /  " + Format.clock(backend.duration)
                                            : Format.clock(backend.position)
                 color: "white"
+                style: backend.overlayGradients ? Text.Normal : Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.75)
                 font.family: "monospace"
                 font.pixelSize: 13
             }
