@@ -785,6 +785,37 @@ private slots:
         english.close();
     }
 
+    void subtitlePositionIsClampedAndRemembered() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+
+        {
+            Backend backend(options);
+            QCOMPARE(backend.subtitlePosition(), 0.0);
+            backend.changeSubtitlePosition(0.4);
+            QCOMPARE(backend.subtitlePosition(), 0.4);
+            backend.close();
+        }
+        {
+            Backend reopened(options);
+            QCOMPARE(reopened.subtitlePosition(), 0.4);
+            reopened.changeSubtitlePosition(5.0);
+            QCOMPARE(reopened.subtitlePosition(), 1.0);
+            reopened.changeSubtitlePosition(-5.0);
+            QCOMPARE(reopened.subtitlePosition(), 0.0);
+            reopened.close();
+        }
+        Positions(options.positionsPath).setPreference("subtitlePosition", 9.0);
+        QCOMPARE(Backend(options).subtitlePosition(), 1.0);
+        Positions(options.positionsPath).setPreference("subtitlePosition", -2.0);
+        QCOMPARE(Backend(options).subtitlePosition(), 0.0);
+        Positions(options.positionsPath).setPreference("subtitlePosition", "bad");
+        QCOMPARE(Backend(options).subtitlePosition(), 0.0);
+    }
+
     void resumesWhereItWasLeft() {
         QTemporaryDir state;
         // Six minutes, at a frame a second, so it is quick to make.
