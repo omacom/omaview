@@ -271,6 +271,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(subtitle->property("text").toString().contains("driving"), 8000);
         w->backend->seek(4500);
         QTRY_COMPARE(subtitle->property("text").toString(), QString("Then we walked."));
+        const qreal bottomSubY = subtitle->y();
+        QTest::keyClick(w->window, Qt::Key_BracketRight, Qt::AltModifier);
+        QCOMPARE(w->backend->subtitlePosition(), 0.1);
+        QCOMPARE(levelValue->property("text").toString(), QString("10%"));
+        QVERIFY(subtitle->y() < bottomSubY);
+        for (int i = 0; i < 12; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketRight, Qt::AltModifier);
+        QCOMPARE(w->backend->subtitlePosition(), 1.0);
+        QCOMPARE(levelValue->property("text").toString(), QString("100%"));
+        QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::AltModifier);
+        QCOMPARE(w->backend->subtitlePosition(), 0.9);
+        for (int i = 0; i < 12; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::AltModifier);
+        QCOMPARE(w->backend->subtitlePosition(), 0.0);
+        QCOMPARE(subtitle->y(), bottomSubY);
         w->backend->seek(1500);
         shot(w.get(), "1-bare");
 

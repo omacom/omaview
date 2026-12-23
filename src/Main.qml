@@ -71,6 +71,7 @@ ApplicationWindow {
         { keys: "M", action: qsTr("Mute") },
         { keys: "R", action: qsTr("Loop, or stop looping") },
         { keys: "C", action: qsTr("Next subtitles, or off") },
+        { keys: "Alt+[  Alt+]", action: qsTr("Lower or raise subtitles") },
         { keys: "A", action: qsTr("Next audio track") },
         { keys: "Ctrl+S", action: qsTr("Save the frame") },
         { keys: "E", action: qsTr("Trim in Omacut") }
@@ -121,7 +122,13 @@ ApplicationWindow {
     }
     function showLevel(speed) {
         levelOsd.message = ""
-        levelOsd.speed = speed
+        levelOsd.kind = speed ? "speed" : "volume"
+        levelOsd.shown = true
+        levelTimer.restart()
+    }
+    function showSubtitlePosition() {
+        levelOsd.message = ""
+        levelOsd.kind = "subtitlePosition"
         levelOsd.shown = true
         levelTimer.restart()
     }
@@ -383,6 +390,8 @@ ApplicationWindow {
         enabled: win.playable
         onActivated: backend.cycleSubtitles()
     }
+    Shortcut { sequence: "Alt+["; enabled: win.playable; onActivated: { backend.changeSubtitlePosition(-0.1); win.showSubtitlePosition() } }
+    Shortcut { sequence: "Alt+]"; enabled: win.playable; onActivated: { backend.changeSubtitlePosition(0.1); win.showSubtitlePosition() } }
     Shortcut {
         sequence: "A"
         enabled: win.playable
@@ -577,8 +586,9 @@ ApplicationWindow {
             color: "white"
             width: root.picture.width * 0.9
             x: root.picture.x + (root.picture.width - width) / 2
-            y: root.picture.y + root.picture.height - height - root.picture.height * 0.06
-               - (win.overlayShown ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
+            readonly property real bottomY: root.height - height - (win.overlayShown ? 120 : 16)
+            readonly property real topY: Math.min(bottomY, win.overlayShown ? 56 : 16)
+            y: bottomY - (bottomY - topY) * backend.subtitlePosition
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.pixelSize: Math.max(14, Math.round(root.picture.height * 0.045))
@@ -771,7 +781,7 @@ ApplicationWindow {
             id: levelOsd
             objectName: "levelOsd"
             property bool shown: false
-            property bool speed: false
+            property string kind: "volume"
             property string message
             visible: opacity > 0
             opacity: shown ? 1 : 0
@@ -800,8 +810,10 @@ ApplicationWindow {
                     objectName: "levelValue"
                     visible: levelOsd.message === ""
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: levelOsd.speed
+                    text: levelOsd.kind === "speed"
                           ? backend.rate.toLocaleString(Qt.locale(), 'f', backend.rate * 4 % 4 === 0 ? 0 : 2) + "×"
+                          : levelOsd.kind === "subtitlePosition"
+                          ? Math.round(backend.subtitlePosition * 100).toLocaleString(Qt.locale(), 'f', 0) + "%"
                           : backend.muted ? qsTr("Muted")
                           : Math.round(backend.volume * 100).toLocaleString(Qt.locale(), 'f', 0) + "%"
                     color: theme.accent
@@ -811,7 +823,9 @@ ApplicationWindow {
                 Text {
                     visible: levelOsd.message === ""
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: levelOsd.speed ? qsTr("Speed") : qsTr("Volume")
+                    text: levelOsd.kind === "speed" ? qsTr("Speed")
+                          : levelOsd.kind === "subtitlePosition" ? qsTr("Subtitle position")
+                          : qsTr("Volume")
                     color: theme.colors.muted
                     font.pixelSize: 13
                 }
