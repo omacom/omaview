@@ -586,8 +586,8 @@ ApplicationWindow {
             color: "white"
             width: root.picture.width * 0.9
             x: root.picture.x + (root.picture.width - width) / 2
-            y: root.picture.y + root.picture.height - height - root.picture.height * 0.06
-               - (win.overlayShown ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
+            y: Math.max(0, root.picture.y + root.picture.height - height - root.picture.height * 0.06
+               - (win.overlayShown ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0))
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.pixelSize: Math.max(10, Math.round(root.picture.height * 0.045 * backend.subtitleScale))

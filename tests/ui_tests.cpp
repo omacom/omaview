@@ -281,7 +281,14 @@ private slots:
         QCOMPARE(w->backend->subtitleScale(), 0.9);
         QCOMPARE(levelValue->property("text").toString(), QString("90%"));
         QVERIFY(subtitle->property("font").value<QFont>().pixelSize() < baseSubSize);
-        QTest::keyClick(w->window, Qt::Key_BracketRight, Qt::ControlModifier);
+        for (int i = 0; i < 6; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 0.5);
+        for (int i = 0; i < 25; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketRight, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 2.5);
+        for (int i = 0; i < 15; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::ControlModifier);
         QCOMPARE(w->backend->subtitleScale(), 1.0);
         w->backend->seek(1500);
         shot(w.get(), "1-bare");
