@@ -355,6 +355,135 @@ private slots:
         close(w);
     }
 
+    void overlayAutoHidesDuringPlayback() {
+        auto w = open(m_dir.filePath("autohide"));
+        QVERIFY(w->window);
+        w->window->resize(960, 540);
+        w->window->setProperty("autoHideIntervalMs", 120);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        auto *pointer = find<QObject>(w.get(), "pointer");
+        auto *info = find<QObject>(w.get(), "info");
+        QVERIFY(overlay);
+        QVERIFY(pointer);
+        QVERIFY(info);
+        auto center = [&] { return QPoint(w->window->width() / 2, w->window->height() / 2); };
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
+        w->backend->toggleLoop();
+
+        // Active playback auto-hides the controls and hides the cursor.
+        QTRY_VERIFY_WITH_TIMEOUT(w->window->property("overlayAutoHidden").toBool(), 2000);
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+        QVERIFY(w->window->property("overlayShown").toBool());
+        QTRY_VERIFY(!overlay->property("item").value<QQuickItem *>());
+        QCOMPARE(pointer->property("cursorShape").value<Qt::CursorShape>(), Qt::BlankCursor);
+
+        // Moving the pointer reveals auto-hidden controls and restores the cursor.
+        QTest::mouseMove(w->window, center());
+        QTRY_VERIFY(w->window->property("overlayVisible").toBool());
+        QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        QCOMPARE(pointer->property("cursorShape").value<Qt::CursorShape>(), Qt::ArrowCursor);
+
+        // Pausing reveals auto-hidden controls and keeps them visible while paused.
+        QTRY_VERIFY_WITH_TIMEOUT(w->window->property("overlayAutoHidden").toBool(), 2000);
+        w->backend->pause();
+        QTRY_VERIFY(!w->backend->playing());
+        QTRY_VERIFY(w->window->property("overlayVisible").toBool());
+        QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        QVERIFY(overlay->property("item").value<QQuickItem *>());
+        QTest::qWait(260);
+        QVERIFY(w->window->property("overlayVisible").toBool());
+        QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        QVERIFY(overlay->property("item").value<QQuickItem *>());
+
+        // Opening a popup suppresses auto-hide; closing it lets auto-hide resume.
+        w->backend->play();
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 5000);
+        QTest::keyClick(w->window, Qt::Key_I);
+        QTRY_VERIFY(info->property("opened").toBool());
+        QTest::qWait(260);
+        QVERIFY(w->window->property("overlayVisible").toBool());
+        QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        QTest::keyClick(w->window, Qt::Key_I);
+        QTRY_VERIFY(!info->property("opened").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(w->window->property("overlayAutoHidden").toBool(), 2000);
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+
+        // Losing focus while playing auto-hides immediately; regaining focus reveals.
+        w->window->setProperty("autoHideIntervalMs", 5000);
+        QTest::mouseMove(w->window, center() + QPoint(10, 0));
+        QTRY_VERIFY(w->window->property("overlayVisible").toBool());
+        QWindow other;
+        other.resize(120, 80);
+        other.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&other));
+        other.requestActivate();
+        QTest::qWait(50);
+        if (!w->window->isActive()) {
+            QTRY_VERIFY(w->window->property("overlayAutoHidden").toBool());
+            QVERIFY(!w->window->property("overlayVisible").toBool());
+            w->window->requestActivate();
+            QVERIFY(QTest::qWaitForWindowActive(w->window));
+            QTRY_VERIFY(w->window->property("overlayVisible").toBool());
+            QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        }
+        other.close();
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->window->setProperty("autoHideIntervalMs", 120);
+
+        // Manual hide via Tab stays hidden across pointer motion and pause;
+        // pressing Tab again restores the controls.
+        QTest::mouseMove(w->window, center());
+        QTRY_VERIFY(w->window->property("overlayVisible").toBool());
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+        QTRY_VERIFY(!overlay->property("item").value<QQuickItem *>());
+        QTest::mouseMove(w->window, center() + QPoint(15, 0));
+        QCOMPARE(pointer->property("cursorShape").value<Qt::CursorShape>(), Qt::ArrowCursor);
+        QTest::qWait(50);
+        QVERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+        w->backend->pause();
+        QTRY_VERIFY(!w->backend->playing());
+        QTest::qWait(50);
+        QVERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(w->window->property("overlayShown").toBool());
+        QVERIFY(w->window->property("overlayVisible").toBool());
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+
+        // Still pictures do not auto-hide the controls.
+        const QString pictureDir = m_dir.filePath("autohide-picture");
+        QVERIFY(QDir().mkpath(pictureDir));
+        const QString picture = pictureDir + "/still.png";
+        QImage still(320, 180, QImage::Format_RGB32);
+        still.fill(Qt::darkBlue);
+        QVERIFY(still.save(picture));
+        w->backend->open({picture});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QVERIFY(view);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        QTest::qWait(260);
+        QVERIFY(w->window->property("overlayShown").toBool());
+        QVERIFY(w->window->property("overlayVisible").toBool());
+        QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        QVERIFY(overlay->property("item").value<QQuickItem *>());
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void endOffersTheNextFile() {
         auto w = open(m_dir.filePath("end"));
         QVERIFY(w->window);
