@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QImageReader>
 #include <QtEndian>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -369,7 +370,7 @@ private slots:
 
     void songsAndPicturesDontMix() {
         QTemporaryDir dir;
-        for (const char *name : {"IMG_2.jpg", "IMG_10.HEIC", "IMG_3.mov", "memo.m4a", "scan.pdf", "IMG_1.png"})
+        for (const char *name : {"IMG_2.jpg", "IMG_10.HEIC", "IMG_3.mov", "IMG_4.CR2", "IMG_5.cr3", "memo.m4a", "scan.pdf", "IMG_1.png"})
             QVERIFY(write(dir.filePath(name), "x"));
         auto names = [&](const char *opened) {
             QStringList found;
@@ -380,6 +381,11 @@ private slots:
         // HEIC counts only where an image plugin reads it, and a PDF never.
         const bool heic = playlist::picture("x.heic");
         QStringList photos{"IMG_1.png", "IMG_2.jpg", "IMG_3.mov"};
+        const auto formats = QImageReader::supportedImageFormats();
+        if (formats.contains("cr2"))
+            photos << "IMG_4.CR2";
+        if (formats.contains("cr3"))
+            photos << "IMG_5.cr3";
         if (heic)
             photos << "IMG_10.HEIC";
         QCOMPARE(names("IMG_2.jpg"), photos);
