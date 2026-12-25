@@ -25,8 +25,11 @@
 #include "playlist.h"
 #include "portalfilepicker.h"
 #include "texts.h"
+#include "videotextures.h"
 
 namespace {
+
+constexpr char disableHwTextures[] = "QT_DISABLE_HW_TEXTURES_CONVERSION";
 
 QString clock(qint64 ms) {
     const qint64 total = std::max<qint64>(0, ms / 1000);
@@ -291,6 +294,11 @@ QString Backend::audioLabel() const {
 void Backend::ensurePlayer() {
     if (m_player)
         return;
+    // Importing a VA-API surface from another AMD GPU can abort Mesa on
+    // the first frame. Keep hardware decoding, but let Qt copy the frames
+    // through memory instead. Qt caches this choice on first use.
+    if (!qEnvironmentVariableIsSet(disableHwTextures) && video::needsFrameCopy(video::displayRenderNode()))
+        m_setTextureOverride = qputenv(disableHwTextures, "1");
     m_player = new QMediaPlayer(this);
     if (m_options.audio) {
         m_audio = new QAudioOutput(this);
@@ -305,7 +313,7 @@ void Backend::ensurePlayer() {
     // Frames are handed on from the decoder's thread, as Qt's own player
     // hands them to a VideoOutput, so a busy GUI thread never makes the
     // picture stutter. The sink shares the window's GPU context (setRhi), so
-    // a frame decoded on the GPU stays there.
+    // a frame decoded on the same GPU can stay there.
     {
         QMutexLocker locker(&m_rhiLock);
         m_sink = sink;
@@ -1504,7 +1512,16 @@ void Backend::edit() {
     if (tool.isEmpty() || !m_source.isLocalFile())
         return;
     pause();
-    if (QProcess::startDetached(tool, {m_source.toLocalFile()}))
+    QProcess editor;
+    editor.setProgram(tool);
+    editor.setArguments({m_source.toLocalFile()});
+    // Don't pass our workaround to the editor, only a setting the user supplied.
+    if (m_setTextureOverride) {
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.remove(disableHwTextures);
+        editor.setProcessEnvironment(environment);
+    }
+    if (editor.startDetached())
         emit notice(tr("Opened in %1").arg(name));
     else
         emit notice(tr("%1 could not be started.").arg(name));
