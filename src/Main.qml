@@ -38,6 +38,62 @@ ApplicationWindow {
     // The controls show from the start; Tab hides them and brings them back,
     // and they stay as they were from one file to the next.
     property bool overlayShown: true
+    property bool overlayAutoHidden: false
+    property int autoHideIntervalMs: 3000
+    readonly property bool overlayVisible: overlayShown && !overlayAutoHidden
+    readonly property bool overlayInteracting: !!(controls.item && controls.item.interacting)
+                                               || bareTimeline.scrubbing
+                                               || infoCard.visible || help.visible || gridShown
+    readonly property bool overlayHovered: !!(controls.item && controls.item.controlsHovered)
+    readonly property bool autoHideEligible: win.playable && backend.playing
+                                             && win.overlayShown && !win.overlayInteracting
+    Timer {
+        id: autoHideTimer
+        interval: win.autoHideIntervalMs
+        onTriggered: {
+            if (win.autoHideEligible && !win.overlayHovered)
+                win.overlayAutoHidden = true
+        }
+    }
+    function revealAutoHidden() {
+        overlayAutoHidden = false
+        if (win.autoHideEligible && !win.overlayHovered)
+            autoHideTimer.restart()
+        else
+            autoHideTimer.stop()
+    }
+    function syncAutoHideTimer() {
+        if (!win.playable || !backend.playing) {
+            overlayAutoHidden = false
+            autoHideTimer.stop()
+            return
+        }
+        if (win.autoHideEligible && !win.overlayHovered && !win.overlayAutoHidden)
+            autoHideTimer.restart()
+        else
+            autoHideTimer.stop()
+    }
+    onActiveChanged: {
+        if (!active) {
+            if (win.autoHideEligible) {
+                win.overlayAutoHidden = true
+                autoHideTimer.stop()
+            }
+        } else {
+            win.revealAutoHidden()
+        }
+    }
+    onOverlayShownChanged: {
+        if (!overlayShown) {
+            overlayAutoHidden = false
+            autoHideTimer.stop()
+        } else {
+            syncAutoHideTimer()
+        }
+    }
+    onAutoHideEligibleChanged: syncAutoHideTimer()
+    onOverlayHoveredChanged: syncAutoHideTimer()
+    onPlayableChanged: syncAutoHideTimer()
     property bool gridShown: false
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
@@ -281,9 +337,10 @@ ApplicationWindow {
             pictureView.reset()
             pictureView.paused = false
             win.poke()
+            win.revealAutoHidden()
         }
         function onSeeked() { win.poke() }
-        function onPlayingChanged() { win.poke() }
+        function onPlayingChanged() { win.poke(); win.syncAutoHideTimer() }
         function onVolumeChanged() { win.poke() }
         function onRateChanged() { win.poke() }
         function onRotationChanged() { win.poke() }
@@ -318,18 +375,26 @@ ApplicationWindow {
                 backend.togglePlay()
             else if (backend.animated)
                 pictureView.paused = !pictureView.paused
+            win.revealAutoHidden()
         }
     }
-    Shortcut { sequence: "Left"; onActivated: win.picture ? win.arrow(-1, 0) : (backend.seekBy(-5000)) }
-    Shortcut { sequence: "Right"; onActivated: win.picture ? win.arrow(1, 0) : (backend.seekBy(5000)) }
-    Shortcut { sequence: "Shift+Left"; enabled: win.playable; onActivated: { backend.seekBy(-1000) } }
-    Shortcut { sequence: "Shift+Right"; enabled: win.playable; onActivated: { backend.seekBy(1000) } }
+    Shortcut { sequence: "Left"; onActivated: { win.revealAutoHidden(); win.picture ? win.arrow(-1, 0) : backend.seekBy(-5000) } }
+    Shortcut { sequence: "Right"; onActivated: { win.revealAutoHidden(); win.picture ? win.arrow(1, 0) : backend.seekBy(5000) } }
+    Shortcut { sequence: "Shift+Left"; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.seekBy(-1000) } }
+    Shortcut { sequence: "Shift+Right"; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.seekBy(1000) } }
     Shortcut {
         sequence: "Home"
-        onActivated: win.picture ? backend.go(0) : backend.startOver()
+        onActivated: {
+            win.revealAutoHidden()
+            if (win.picture)
+                backend.go(0)
+            else
+                backend.startOver()
+        }
     }
     Shortcut { sequence: "End"; enabled: win.picture; onActivated: backend.go(backend.playlistCount - 1) }
     function jumpTenth(n) {
+        revealAutoHidden()
         if (picture) {
             if (n === 0)
                 pictureView.reset()
@@ -352,13 +417,14 @@ ApplicationWindow {
     Shortcut { sequences: ["+", "="]; enabled: win.picture; onActivated: pictureView.zoomBy(1.25) }
     Shortcut { sequences: ["-", "_"]; enabled: win.picture; onActivated: pictureView.zoomBy(0.8) }
     // R turns a picture, and loops a video or a song.
-    Shortcut { sequence: "R"; enabled: backend.hasMedia; onActivated: win.picture ? backend.rotate(90) : backend.toggleLoop() }
+    Shortcut { sequence: "R"; enabled: backend.hasMedia; onActivated: { win.revealAutoHidden(); win.picture ? backend.rotate(90) : backend.toggleLoop() } }
     Shortcut { sequence: "Shift+R"; enabled: win.picture; onActivated: backend.rotate(-90) }
-    Shortcut { sequence: ","; enabled: win.playable; onActivated: { backend.stepFrame(-1) } }
-    Shortcut { sequence: "."; enabled: win.playable; onActivated: { backend.stepFrame(1) } }
+    Shortcut { sequence: ","; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.stepFrame(-1) } }
+    Shortcut { sequence: "."; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.stepFrame(1) } }
     Shortcut {
         sequence: "PgUp"
         onActivated: {
+            win.revealAutoHidden()
             if (win.picture)
                 return win.step(false)
             backend.jumpChapter(-1)
@@ -367,59 +433,77 @@ ApplicationWindow {
     Shortcut {
         sequence: "PgDown"
         onActivated: {
+            win.revealAutoHidden()
             if (win.picture)
                 return win.step(true)
             backend.jumpChapter(1)
         }
     }
-    Shortcut { sequence: "["; enabled: win.playable; onActivated: { backend.changeRate(-0.25); win.showLevel(true) } }
-    Shortcut { sequence: "]"; enabled: win.playable; onActivated: { backend.changeRate(0.25); win.showLevel(true) } }
-    Shortcut { sequence: "Backspace"; enabled: win.playable; onActivated: { backend.resetRate(); win.showLevel(true) } }
-    Shortcut { sequence: "Up"; onActivated: win.picture ? win.arrow(0, -1) : (backend.changeVolume(0.05), win.showLevel(false)) }
-    Shortcut { sequence: "Down"; onActivated: win.picture ? win.arrow(0, 1) : (backend.changeVolume(-0.05), win.showLevel(false)) }
-    Shortcut { sequence: "M"; enabled: win.playable; onActivated: { backend.toggleMute(); win.showLevel(false) } }
+    Shortcut { sequence: "["; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.changeRate(-0.25); win.showLevel(true) } }
+    Shortcut { sequence: "]"; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.changeRate(0.25); win.showLevel(true) } }
+    Shortcut { sequence: "Backspace"; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.resetRate(); win.showLevel(true) } }
+    Shortcut { sequence: "Up"; onActivated: { win.revealAutoHidden(); win.picture ? win.arrow(0, -1) : (backend.changeVolume(0.05), win.showLevel(false)) } }
+    Shortcut { sequence: "Down"; onActivated: { win.revealAutoHidden(); win.picture ? win.arrow(0, 1) : (backend.changeVolume(-0.05), win.showLevel(false)) } }
+    Shortcut { sequence: "M"; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.toggleMute(); win.showLevel(false) } }
     Shortcut {
         sequence: "C"
         enabled: win.playable
-        onActivated: backend.cycleSubtitles()
+        onActivated: { win.revealAutoHidden(); backend.cycleSubtitles() }
     }
     Shortcut {
         sequence: "A"
         enabled: win.playable
-        onActivated: backend.cycleAudio()
+        onActivated: { win.revealAutoHidden(); backend.cycleAudio() }
     }
-    Shortcut { sequence: "Tab"; onActivated: win.overlayShown = !win.overlayShown }
-    Shortcut { sequence: "F"; onActivated: win.toggleFullscreen() }
+    Shortcut {
+        sequence: "Tab"
+        onActivated: {
+            if (win.overlayVisible) {
+                win.overlayShown = false
+                win.overlayAutoHidden = false
+            } else {
+                win.overlayShown = true
+                win.overlayAutoHidden = false
+                win.syncAutoHideTimer()
+            }
+        }
+    }
+    Shortcut { sequence: "F"; onActivated: { win.revealAutoHidden(); win.toggleFullscreen() } }
     Shortcut {
         sequence: "Esc"
         onActivated: {
-            if (win.overlayShown)
+            if (win.overlayVisible) {
                 win.overlayShown = false
-            else if (win.fullscreen)
+                win.overlayAutoHidden = false
+            } else if (win.fullscreen) {
                 win.showNormal()
+            } else if (win.overlayShown) {
+                win.overlayShown = false
+                win.overlayAutoHidden = false
+            }
         }
     }
-    Shortcut { sequence: "N"; onActivated: win.step(true) }
-    Shortcut { sequence: "P"; onActivated: win.step(false) }
+    Shortcut { sequence: "N"; onActivated: { win.revealAutoHidden(); win.step(true) } }
+    Shortcut { sequence: "P"; onActivated: { win.revealAutoHidden(); win.step(false) } }
     Shortcut { sequences: ["Return", "Enter"]; enabled: backend.ended && backend.nextName !== ""; onActivated: backend.next() }
-    Shortcut { sequence: "I"; enabled: backend.hasMedia; onActivated: infoCard.opened ? infoCard.close() : infoCard.open() }
-    Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: backend.copy() }
-    Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: backend.saveFrame() }
+    Shortcut { sequence: "I"; enabled: backend.hasMedia; onActivated: { win.revealAutoHidden(); infoCard.opened ? infoCard.close() : infoCard.open() } }
+    Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: { win.revealAutoHidden(); backend.copy() } }
+    Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: { win.revealAutoHidden(); backend.saveFrame() } }
     Shortcut { sequence: "Ctrl+P"; enabled: win.picture; onActivated: backend.print() }
-    Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: backend.edit() }
+    Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: { win.revealAutoHidden(); backend.edit() } }
     // Recoverable from the Trash, and with Ctrl+Z, so it doesn't ask first,
     // as Omarchy's imv binding didn't.
     Shortcut {
         sequence: "Del"
         enabled: backend.hasMedia
-        onActivated: backend.trash()
+        onActivated: { win.revealAutoHidden(); backend.trash() }
     }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: backend.undoTrash() }
-    Shortcut { sequence: "Ctrl+O"; onActivated: backend.openDialog() }
+    Shortcut { sequence: "Ctrl+Z"; onActivated: { win.revealAutoHidden(); backend.undoTrash() } }
+    Shortcut { sequence: "Ctrl+O"; onActivated: { win.revealAutoHidden(); backend.openDialog() } }
     Shortcut {
         sequence: "Ctrl+M"
         enabled: backend.playlistCount > 0
-        onActivated: win.toggleGrid()
+        onActivated: { win.revealAutoHidden(); win.toggleGrid() }
     }
     function toggleGrid() {
         // What was playing waits behind the grid.
@@ -432,7 +516,7 @@ ApplicationWindow {
     }
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; enabled: win.gridShown; onActivated: win.zoomGrid(1.25) }
     Shortcut { sequences: ["Ctrl+-", "Ctrl+_"]; enabled: win.gridShown; onActivated: win.zoomGrid(0.8) }
-    Shortcut { sequences: ["?", "F1"]; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequences: ["?", "F1"]; onActivated: { win.revealAutoHidden(); help.opened ? help.close() : help.open() } }
     Shortcut { sequences: ["Q", "Ctrl+Q"]; onActivated: win.close() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -440,8 +524,14 @@ ApplicationWindow {
     Item {
         id: root
         anchors.fill: parent
+        focus: true
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
+        Keys.onPressed: event => {
+            event.accepted = false
+            if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab && event.key !== Qt.Key_Escape)
+                win.revealAutoHidden()
+        }
 
         // Kept until the first file, so a window with nothing to play never
         // starts Qt Multimedia's FFmpeg backend.
@@ -578,7 +668,7 @@ ApplicationWindow {
             width: root.picture.width * 0.9
             x: root.picture.x + (root.picture.width - width) / 2
             y: root.picture.y + root.picture.height - height - root.picture.height * 0.06
-               - (win.overlayShown ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
+               - (win.overlayVisible ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.pixelSize: Math.max(14, Math.round(root.picture.height * 0.045))
@@ -660,10 +750,20 @@ ApplicationWindow {
         // The pointer hides after a second of stillness.
         HoverHandler {
             id: pointer
+            objectName: "pointer"
             property bool still: false
+            property point lastPos: Qt.point(-1, -1)
             cursorShape: !backend.hasMedia ? Qt.PointingHandCursor
-                         : still && !win.overlayShown ? Qt.BlankCursor : Qt.ArrowCursor
-            onPointChanged: { still = false; stillTimer.restart() }
+                         : !win.overlayVisible && (still || win.overlayAutoHidden) ? Qt.BlankCursor : Qt.ArrowCursor
+            onPointChanged: {
+                const pos = point.position
+                if (pos.x === lastPos.x && pos.y === lastPos.y)
+                    return
+                lastPos = Qt.point(pos.x, pos.y)
+                still = false
+                stillTimer.restart()
+                win.revealAutoHidden()
+            }
         }
         Timer { id: stillTimer; interval: 1000; onTriggered: pointer.still = true }
 
@@ -682,7 +782,7 @@ ApplicationWindow {
         // the timeline when the pointer comes.
         Item {
             id: bottomEdge
-            visible: win.playable && !win.overlayShown
+            visible: win.playable && !win.overlayVisible
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -825,7 +925,7 @@ ApplicationWindow {
             id: controls
             objectName: "overlay"
             anchors.fill: parent
-            active: win.overlayShown && backend.hasMedia
+            active: win.overlayVisible && backend.hasMedia
             sourceComponent: ControlsOverlay {
                 fullscreen: win.fullscreen
                 picture: pictureView

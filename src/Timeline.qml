@@ -9,6 +9,7 @@ Item {
     property bool expanded: false
     readonly property bool usable: backend.seekable && backend.duration > 0
     readonly property real fraction: backend.duration > 0 ? Math.min(1, backend.position / backend.duration) : 0
+    readonly property bool scrubbing: dragArea.pressed
     property real dragFraction: -1
     readonly property real shownFraction: dragFraction >= 0 ? dragFraction : fraction
     readonly property real hoverFraction: hover.hovered && width > 0 ? Math.max(0, Math.min(1, hover.point.position.x / width)) : -1
@@ -115,6 +116,7 @@ Item {
         cursorShape: Qt.PointingHandCursor
     }
     MouseArea {
+        id: dragArea
         anchors.fill: parent
         anchors.topMargin: -8
         enabled: timeline.usable && timeline.expanded

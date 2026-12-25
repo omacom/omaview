@@ -17,6 +17,8 @@ Item {
     // audio track another 180, with room to spare for a wider font.
     readonly property bool roomy: width >= 900
     readonly property bool medium: width >= 720
+    readonly property bool controlsHovered: topBarHover.hovered || bottomBarHover.hovered
+    readonly property bool interacting: timeline.scrubbing || volumeArea.pressed
 
     Rectangle {
         anchors.left: parent.left
@@ -45,6 +47,7 @@ Item {
         anchors.top: parent.top
         anchors.margins: 22
         spacing: 12
+        HoverHandler { id: topBarHover }
         Text {
             text: backend.title
             color: "white"
@@ -86,8 +89,10 @@ Item {
         anchors.bottom: parent.bottom
         anchors.margins: 22
         spacing: 12
+        HoverHandler { id: bottomBarHover }
 
         Timeline {
+            id: timeline
             visible: !backend.isPicture
             expanded: true
             Layout.fillWidth: true
@@ -214,6 +219,7 @@ Item {
                     }
                 }
                 MouseArea {
+                    id: volumeArea
                     anchors.fill: parent
                     preventStealing: true
                     function set(x) { backend.setVolume(Math.max(0, Math.min(1, x / width)) * backend.maxVolume) }
