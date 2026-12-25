@@ -415,6 +415,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w->window->property("overlayAutoHidden").toBool(), 2000);
         QVERIFY(!w->window->property("overlayVisible").toBool());
 
+        // In windowed mode after auto-hide, Esc locks the controls hidden so
+        // pointer motion does not reveal them until Tab restores them.
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY(!w->window->property("overlayAutoHidden").toBool());
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+        QTest::mouseMove(w->window, center() + QPoint(5, 0));
+        QTest::qWait(50);
+        QVERIFY(!w->window->property("overlayShown").toBool());
+        QVERIFY(!w->window->property("overlayVisible").toBool());
+        QVERIFY(!overlay->property("item").value<QQuickItem *>());
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(w->window->property("overlayShown").toBool());
+        QVERIFY(w->window->property("overlayVisible").toBool());
+
         // Losing focus while playing auto-hides immediately; regaining focus reveals.
         w->window->setProperty("autoHideIntervalMs", 5000);
         QTest::mouseMove(w->window, center() + QPoint(10, 0));

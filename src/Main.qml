@@ -477,6 +477,9 @@ ApplicationWindow {
                 win.overlayAutoHidden = false
             } else if (win.fullscreen) {
                 win.showNormal()
+            } else if (win.overlayShown) {
+                win.overlayShown = false
+                win.overlayAutoHidden = false
             }
         }
     }
