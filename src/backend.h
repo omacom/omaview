@@ -48,6 +48,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool vector READ vector NOTIFY pictureChanged)
     Q_PROPERTY(bool transparent READ transparent NOTIFY pictureChanged)
     Q_PROPERTY(int rotation READ rotation NOTIFY rotationChanged)
+    Q_PROPERTY(bool pixelated READ pixelated NOTIFY pixelatedChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY mediaChanged)
     Q_PROPERTY(QString title READ title NOTIFY metadataChanged)
     Q_PROPERTY(QString artist READ artist NOTIFY metadataChanged)
@@ -110,6 +111,7 @@ public:
     bool vector() const { return m_pictureInfo.vector; }
     bool transparent() const { return m_pictureInfo.transparent; }
     int rotation() const { return m_rotation; }
+    bool pixelated() const { return m_pixelated; }
     QString fileName() const;
     QString filePath() const { return m_source.isLocalFile() ? m_source.toLocalFile() : QString(); }
     QUrl source() const { return m_source; }
@@ -198,6 +200,8 @@ public:
     // Turns the picture as it shows, by quarter turns; the file is never
     // changed.
     Q_INVOKABLE void rotate(int degrees);
+    // Switches raster pictures between smooth and nearest-neighbour sampling.
+    Q_INVOKABLE void togglePixelated();
     // Sends the picture, turned as it shows, to the default printer.
     Q_INVOKABLE void print();
     // Moves the file shown to the Trash and shows the next; undoTrash() puts
@@ -252,6 +256,7 @@ signals:
     void previewsChanged();
     void pictureChanged();
     void rotationChanged();
+    void pixelatedChanged();
     // A short message for the on-screen display: what an action did.
     void notice(const QString &text);
     // Media keys and the bar asked for the window to come forward.
@@ -397,6 +402,7 @@ private:
     bool m_picture = false;
     picture::Info m_pictureInfo;
     int m_rotation = 0;
+    bool m_pixelated = false;
     int m_revision = 0;  // a picture changed on disk, so the window reads it again
     QFileSystemWatcher m_watcher;
     QTimer m_changedTimer;

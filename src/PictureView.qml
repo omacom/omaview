@@ -14,6 +14,7 @@ Item {
     property bool animated: false
     property bool vector: false
     property bool transparent: false
+    property bool pixelated: false
     // An SVG's own size, which decoding it at the size shown can't give.
     property size vectorSize
     property int turn: 0
@@ -114,9 +115,9 @@ Item {
             asynchronous: true
             retainWhileLoading: true
             autoTransform: true
-            smooth: true
+            smooth: view.vector || !view.pixelated
             // Smooth when a large photo is shrunk to fit.
-            mipmap: !view.vector
+            mipmap: !view.vector && !view.pixelated
             // A drawing is drawn again at the size it shows, so it stays sharp
             // as it is zoomed, up to a size any GPU takes. The size is in
             // logical pixels; Qt multiplies it by the screen's ratio itself.
@@ -135,7 +136,7 @@ Item {
         AnimatedImage {
             source: view.source
             autoTransform: true
-            smooth: true
+            smooth: !view.pixelated
             // Paused where it is, not stopped and started over.
             paused: view.paused
             onStatusChanged: if (status === Image.Error) view.failed()
