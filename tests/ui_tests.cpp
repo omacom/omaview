@@ -355,6 +355,30 @@ private slots:
         close(w);
     }
 
+    void clickingAVideoTileStartsPlayback() {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        QVERIFY(QFile::copy(m_clip, folder.filePath("clip.mkv")));
+        auto w = open(m_dir.filePath("grid-click"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({folder.path()});
+        QTRY_VERIFY(w->window->property("gridShown").toBool());
+        QTRY_VERIFY(w->backend->hasVideo());
+        QVERIFY(!w->backend->playing());
+
+        // The only tile fills the window. Its click starts the video;
+        // only a fresh click on the video should pause it.
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTRY_VERIFY(!w->window->property("gridShown").toBool());
+        QTRY_VERIFY(w->backend->position() > 300);
+        QVERIFY(w->backend->playing());
+        QTest::mouseClick(w->window, Qt::LeftButton);
+        QTRY_VERIFY(!w->backend->playing());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void endOffersTheNextFile() {
         auto w = open(m_dir.filePath("end"));
         QVERIFY(w->window);

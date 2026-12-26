@@ -637,7 +637,7 @@ ApplicationWindow {
         // A picture only goes fullscreen.
         TapHandler {
             id: tap
-            enabled: backend.hasMedia
+            enabled: backend.hasMedia && !win.gridShown
             onTapped: {
                 if (!backend.isPicture)
                     backend.togglePlay()
