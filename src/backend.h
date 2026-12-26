@@ -77,6 +77,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList chapters READ chapters NOTIFY infoChanged)
     Q_PROPERTY(QString chapterTitle READ chapterTitle NOTIFY chapterChanged)
     Q_PROPERTY(QVariantList info READ info NOTIFY infoChanged)
+    Q_PROPERTY(QString mapUrl READ mapUrl NOTIFY infoChanged)
     Q_PROPERTY(int playlistIndex READ playlistIndex NOTIFY playlistChanged)
     Q_PROPERTY(int playlistCount READ playlistCount NOTIFY playlistChanged)
     Q_PROPERTY(QStringList playlist READ playlist NOTIFY playlistChanged)
@@ -140,6 +141,7 @@ public:
     QVariantList chapters() const { return m_chapters; }
     QString chapterTitle() const { return m_chapterTitle; }
     QVariantList info() const { return m_info; }
+    QString mapUrl() const;
     qint64 resumedAt() const { return m_resumedAt; }
     int playlistIndex() const { return m_index; }
     int playlistCount() const { return int(m_playlist.size()); }
@@ -195,6 +197,8 @@ public:
     Q_INVOKABLE void copy();
     Q_INVOKABLE void saveFrame();
     Q_INVOKABLE void edit();
+    // Opens the photo's GPS location in OpenStreetMap; false when none.
+    Q_INVOKABLE bool openLocationInMap() const;
     // Turns the picture as it shows, by quarter turns; the file is never
     // changed.
     Q_INVOKABLE void rotate(int degrees);

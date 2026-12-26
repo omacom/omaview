@@ -891,6 +891,7 @@ ApplicationWindow {
             radius: theme.radius
         }
         Flickable {
+            id: infoFlickable
             anchors.fill: parent
             contentHeight: infoColumn.implicitHeight
             clip: true
@@ -908,13 +909,67 @@ ApplicationWindow {
                         spacing: 16
                         Label {
                             Layout.preferredWidth: 110
+                            Layout.alignment: Qt.AlignTop
                             text: modelData.label
                             color: theme.colors.muted
                         }
-                        Label {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: modelData.value
-                            wrapMode: Text.Wrap
+                            spacing: 2
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.value
+                                wrapMode: Text.Wrap
+                            }
+                            AbstractButton {
+                                id: mapLink
+                                objectName: Boolean(modelData.url) ? "mapLink" : ""
+                                visible: Boolean(modelData.url)
+                                text: qsTr("Open in OpenStreetMap")
+                                activeFocusOnTab: true
+                                focusPolicy: Qt.StrongFocus
+                                hoverEnabled: true
+                                horizontalPadding: 0
+                                verticalPadding: 2
+                                leftInset: -4
+                                rightInset: -4
+                                Accessible.role: Accessible.Link
+                                Accessible.name: text
+                                contentItem: Label {
+                                    text: mapLink.text
+                                    color: theme.accent
+                                    font.underline: mapLink.hovered || mapLink.visualFocus
+                                }
+                                background: Rectangle {
+                                    color: "transparent"
+                                    radius: Math.min(4, theme.radius)
+                                    border.color: mapLink.visualFocus ? theme.accent : "transparent"
+                                    border.width: mapLink.visualFocus ? 1 : 0
+                                }
+                                HoverHandler {
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                onClicked: backend.openLocationInMap()
+                                Keys.onReturnPressed: event => {
+                                    if (!event.isAutoRepeat)
+                                        mapLink.clicked()
+                                }
+                                Keys.onEnterPressed: event => {
+                                    if (!event.isAutoRepeat)
+                                        mapLink.clicked()
+                                }
+                                onActiveFocusChanged: {
+                                    if (!activeFocus || infoFlickable.contentHeight <= infoFlickable.height)
+                                        return
+                                    const top = mapToItem(infoColumn, 0, 0).y
+                                    const bottom = top + height
+                                    if (top < infoFlickable.contentY)
+                                        infoFlickable.contentY = Math.max(0, top)
+                                    else if (bottom > infoFlickable.contentY + infoFlickable.height)
+                                        infoFlickable.contentY = Math.min(infoFlickable.contentHeight - infoFlickable.height,
+                                                                          bottom - infoFlickable.height)
+                                }
+                            }
                         }
                     }
                 }

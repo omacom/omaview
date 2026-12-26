@@ -445,6 +445,182 @@ private slots:
         QCOMPARE(deep.iso, 200);
     }
 
+    void exifReadsExpandedTagsAndGps() {
+        using namespace fixtures;
+        QTemporaryDir dir;
+        QImage tiny(32, 24, QImage::Format_RGB32);
+        tiny.fill(Qt::darkBlue);
+
+        // Little-endian JPEG with GPS (North/East, altitude above sea level) and full EXIF.
+        const QString littlePath = dir.filePath("oslo.jpg");
+        QVERIFY(write(littlePath, jpegWithExif(
+            tiny,
+            {ascii(0x010F, "FUJIFILM"), ascii(0x0110, "X-T5"), ascii(0x0131, "  Darktable 5.0  "),
+             ascii(0x013B, "Jane Doe"), ascii(0x8298, "CC BY 4.0 Jane Doe")},
+            {rational(0x829A, 1, 125), rational(0x829D, 40, 10), shortTag(0x8827, 200),
+             srational(0x9204, 2, 3), shortTag(0x9207, 5), shortTag(0x9209, 0x0019),
+             shortTag(0xA001, 1), shortTag(0xA403, 0)},
+            90,
+            {ascii(0x0001, "N"), rational3(0x0002, 59, 1, 54, 1, 4993, 100),
+             ascii(0x0003, "E"), rational3(0x0004, 10, 1, 45, 1, 808, 100),
+             byteTag(0x0005, 0), rational(0x0006, 1235, 10)})));
+
+        const exif::Tags little = exif::read(littlePath);
+        QVERIFY(!little.empty());
+        QVERIFY(little.hasGps());
+        QVERIFY(qAbs(*little.latitude - (59.0 + 54.0 / 60.0 + 49.93 / 3600.0)) < 1e-6);
+        QVERIFY(qAbs(*little.longitude - (10.0 + 45.0 / 60.0 + 8.08 / 3600.0)) < 1e-6);
+        QVERIFY(little.altitude.has_value());
+        QVERIFY(qAbs(*little.altitude - 123.5) < 1e-6);
+        QCOMPARE(little.flashFired, std::optional<bool>(true));
+        QVERIFY(little.exposureBias.has_value());
+        QVERIFY(qAbs(*little.exposureBias - (2.0 / 3.0)) < 1e-6);
+        QCOMPARE(exif::formatExposureBias(*little.exposureBias), QString("+0.7 EV"));
+        QCOMPARE(little.meteringMode, exif::MeteringMode::Pattern);
+        QCOMPARE(little.whiteBalance, exif::WhiteBalance::Auto);
+        QCOMPARE(little.colorSpace, exif::ColorSpace::SRgb);
+        QCOMPARE(little.artist, QString("Jane Doe"));
+        QCOMPARE(little.copyright, QString("CC BY 4.0 Jane Doe"));
+        QCOMPARE(little.software, QString("Darktable 5.0"));
+        QCOMPARE(exif::formatCoordinates(*little.latitude, *little.longitude), QString("59.9139° N, 10.7522° E"));
+        QCOMPARE(exif::formatAltitude(*little.altitude), QString("123.5 m"));
+        QCOMPARE(little.mapUrl(),
+                 QString("https://www.openstreetmap.org/?mlat=59.913869&mlon=10.752244#map=15/59.913869/10.752244"));
+
+        // JSON serialization includes structured gps, mapUrl, and all expanded EXIF fields.
+        const QJsonObject json = picture::read(littlePath).toJson();
+        QCOMPARE(json.value("flash").toBool(), true);
+        QVERIFY(qAbs(json.value("exposureBias").toDouble() - (2.0 / 3.0)) < 1e-6);
+        QCOMPARE(json.value("meteringMode").toString(), QString("Pattern"));
+        QCOMPARE(json.value("whiteBalance").toString(), QString("Auto"));
+        QCOMPARE(json.value("colorSpace").toString(), QString("sRGB"));
+        QCOMPARE(json.value("artist").toString(), QString("Jane Doe"));
+        QCOMPARE(json.value("copyright").toString(), QString("CC BY 4.0 Jane Doe"));
+        QCOMPARE(json.value("software").toString(), QString("Darktable 5.0"));
+        QCOMPARE(json.value("mapUrl").toString(), little.mapUrl());
+        const QJsonObject gpsJson = json.value("gps").toObject();
+        QVERIFY(qAbs(gpsJson.value("latitude").toDouble() - *little.latitude) < 1e-6);
+        QVERIFY(qAbs(gpsJson.value("longitude").toDouble() - *little.longitude) < 1e-6);
+        QVERIFY(qAbs(gpsJson.value("altitude").toDouble() - 123.5) < 1e-6);
+
+        // Big-endian JPEG with South/West GPS, below-sea-level altitude, negative EV, Adobe RGB via InteropIndex.
+        const QString bigPath = dir.filePath("sydney.jpg");
+        QVERIFY(write(bigPath, jpegWithExif(
+            tiny,
+            {ascii(0x010F, "Nikon"), ascii(0x0110, "Z 8"), ascii(0x013B, "Ada Lovelace")},
+            {srational(0x9204, -1, 1, true), shortTag(0x9207, 3, true), shortTag(0x9209, 0x0010, true),
+             shortTag(0xA001, 0xFFFF, true), shortTag(0xA403, 1, true)},
+            90,
+            {ascii(0x0001, "S"), rational3(0x0002, 33, 1, 52, 1, 77, 10, true),
+             ascii(0x0003, "W"), rational3(0x0004, 70, 1, 39, 1, 30, 1, true),
+             byteTag(0x0005, 1), rational(0x0006, 15, 1, true)},
+            {ascii(0x0001, "R03")},
+            true)));
+
+        const exif::Tags big = exif::read(bigPath);
+        QVERIFY(big.hasGps());
+        QVERIFY(qAbs(*big.latitude - -(33.0 + 52.0 / 60.0 + 7.7 / 3600.0)) < 1e-6);
+        QVERIFY(qAbs(*big.longitude - -(70.0 + 39.0 / 60.0 + 30.0 / 3600.0)) < 1e-6);
+        QCOMPARE(big.altitude, std::optional<double>(-15.0));
+        QCOMPARE(exif::formatAltitude(*big.altitude), QString("-15 m"));
+        QCOMPARE(big.flashFired, std::optional<bool>(false));
+        QCOMPARE(big.exposureBias, std::optional<double>(-1.0));
+        QCOMPARE(exif::formatExposureBias(*big.exposureBias), QString("-1 EV"));
+        QCOMPARE(exif::formatExposureBias(0.0), QString("0 EV"));
+        QCOMPARE(big.meteringMode, exif::MeteringMode::Spot);
+        QCOMPARE(big.whiteBalance, exif::WhiteBalance::Manual);
+        QCOMPARE(big.colorSpace, exif::ColorSpace::AdobeRgb);
+        QCOMPARE(big.artist, QString("Ada Lovelace"));
+        QCOMPARE(exif::formatCoordinates(*big.latitude, *big.longitude), QString("33.8688° S, 70.6583° W"));
+
+        // Uncalibrated color space without R03 InteropIndex, and 0 EV bias.
+        const exif::Tags uncal = exif::parse(tiff(
+            {}, {srational(0x9204, 0, 1), shortTag(0xA001, 0xFFFF), shortTag(0x9207, 2)}));
+        QCOMPARE(uncal.colorSpace, exif::ColorSpace::Uncalibrated);
+        QCOMPARE(uncal.exposureBias, std::optional<double>(0.0));
+        QCOMPARE(uncal.meteringMode, exif::MeteringMode::CenterWeighted);
+        QVERIFY(!uncal.empty());
+
+        // Malformed / missing / out-of-bounds GPS cases are safely ignored.
+        const exif::Tags missingLon = exif::parse(tiff(
+            {}, {}, {ascii(0x0001, "N"), rational3(0x0002, 10, 1, 0, 1, 0, 1)}));
+        QVERIFY(!missingLon.hasGps());
+        QVERIFY(missingLon.mapUrl().isEmpty());
+
+        const exif::Tags zeroDenom = exif::parse(tiff(
+            {}, {},
+            {ascii(0x0001, "N"), rational3(0x0002, 0, 0, 0, 0, 0, 0),
+             ascii(0x0003, "E"), rational3(0x0004, 0, 0, 0, 0, 0, 0)}));
+        QVERIFY(!zeroDenom.hasGps());
+
+        const exif::Tags outOfBounds = exif::parse(tiff(
+            {}, {},
+            {ascii(0x0001, "N"), rational3(0x0002, 95, 1, 0, 1, 0, 1),
+             ascii(0x0003, "E"), rational3(0x0004, 10, 1, 0, 1, 0, 1)}));
+        QVERIFY(!outOfBounds.hasGps());
+
+        const exif::Tags badRef = exif::parse(tiff(
+            {}, {},
+            {ascii(0x0001, "X"), rational3(0x0002, 10, 1, 0, 1, 0, 1),
+             ascii(0x0003, "E"), rational3(0x0004, 10, 1, 0, 1, 0, 1)}));
+        QVERIFY(!badRef.hasGps());
+
+        const exif::Tags badAltRef = exif::parse(tiff(
+            {}, {},
+            {ascii(0x0001, "N"), rational3(0x0002, 10, 1, 0, 1, 0, 1),
+             ascii(0x0003, "E"), rational3(0x0004, 20, 1, 0, 1, 0, 1),
+             byteTag(0x0005, 9), rational(0x0006, 50, 1)}));
+        QVERIFY(badAltRef.hasGps());
+        QVERIFY(!badAltRef.altitude.has_value());
+
+        // Truncated GPS IFD pointer never crashes or reads out of bounds.
+        const exif::Tags badOffset = exif::parse(tiff({longTag(0x8825, 0x0FFFFFFFu)}, {}));
+        QVERIFY(!badOffset.hasGps());
+        QVERIFY(exif::mapUrl(91.0, 0.0).isEmpty());
+        QVERIFY(exif::mapUrl(std::numeric_limits<double>::quiet_NaN(), 0.0).isEmpty());
+
+        // Backend info rows include expanded EXIF and clickable map URL only when present.
+        const QLocale savedLocale;
+        QLocale::setDefault(QLocale::c());
+        Backend::Options options;
+        options.positionsPath = dir.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({littlePath});
+        QTRY_COMPARE(backend.mapUrl(), little.mapUrl());
+        QStringList rows;
+        QString locationUrl;
+        for (const QVariant &entry : backend.info()) {
+            const QVariantMap map = entry.toMap();
+            rows << map.value("label").toString() + ": " + map.value("value").toString();
+            if (map.value("label").toString() == "Location")
+                locationUrl = map.value("url").toString();
+        }
+        QVERIFY2(rows.contains("Exposure bias: +0.7 EV"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Flash: Fired"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Metering: Pattern"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("White balance: Auto"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Color space: sRGB"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Location: 59.9139° N, 10.7522° E · 123.5 m"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Artist: Jane Doe"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Copyright: CC BY 4.0 Jane Doe"), qPrintable(rows.join('\n')));
+        QVERIFY2(rows.contains("Software: Darktable 5.0"), qPrintable(rows.join('\n')));
+        QCOMPARE(locationUrl, little.mapUrl());
+
+        // A picture without GPS or extra tags omits them and openLocationInMap() returns false.
+        backend.open({m_picture});
+        QTRY_COMPARE(backend.pictureSource(), QUrl::fromLocalFile(m_picture));
+        QCOMPARE(backend.mapUrl(), QString());
+        QVERIFY(!backend.openLocationInMap());
+        for (const QVariant &entry : backend.info()) {
+            const QString label = entry.toMap().value("label").toString();
+            QVERIFY(label != "Location" && label != "Flash" && label != "Artist" && label != "Software");
+        }
+        backend.close();
+        QLocale::setDefault(savedLocale);
+    }
+
     void picturesAreReadUpright() {
         const picture::Info info = picture::read(m_picture);
         QVERIFY2(info.ok(), qPrintable(info.error));

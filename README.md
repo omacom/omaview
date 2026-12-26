@@ -30,7 +30,7 @@ Videos play through ffmpeg: Qt Multimedia's FFmpeg backend decodes, on the GPU w
 
 These need no display, take `--json`, and exit 0 or 1 with the reason on stderr:
 
-- `omaview info <file>` — a video's duration, streams, chapters and where Omaview would resume, or a picture's size, format and camera details.
+- `omaview info <file>` — a video's duration, streams, chapters and where Omaview would resume, or a picture's size, format and camera details (`--map` prints its OpenStreetMap URL).
 - `omaview frame <file> --at 1:02:03 -o still.png` — the exact frame at a time.
 - `omaview skill install` — installs a short skill for coding agents.
 
