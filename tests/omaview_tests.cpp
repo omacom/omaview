@@ -28,6 +28,7 @@
 #include "exif.h"
 #include "fixtures.h"
 #include "frames.h"
+#include "hyprland.h"
 #include "mpris.h"
 #include "picture.h"
 #include "playlist.h"
@@ -230,6 +231,17 @@ private slots:
     }
 
     // ffprobe
+
+    void windowFitsItsMonitor() {
+        const QByteArray monitors = R"([
+            {"name":"DP-2","width":1920,"height":1080,"scale":1,"transform":0,"reserved":[0,24,0,0],"focused":false},
+            {"name":"DP-1","width":3840,"height":2160,"scale":2,"transform":1,"reserved":[0,24,0,0],"focused":true}
+        ])";
+        QCOMPARE(hyprland::monitorArea(monitors, {}), QSize(1080, 1896));
+        QCOMPARE(hyprland::monitorArea(monitors, "DP-2"), QSize(1920, 1056));
+        QVERIFY(hyprland::monitorArea(monitors, "disconnected").isEmpty());
+        QVERIFY(hyprland::monitorArea("unknown request", {}).isEmpty());
+    }
 
     void probeReadsStreamsAndChapters() {
         const QByteArray json = R"json({
