@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QVideoSink>
 #include <QtTest>
 
 #include "backend.h"
@@ -479,6 +480,31 @@ private slots:
         backend.open({turned});
         QTRY_VERIFY_WITH_TIMEOUT(backend.videoSize().isValid(), 10000);
         QVERIFY(backend.videoSize().height() > backend.videoSize().width());
+        // Still tall once decoded frames are arriving and their queued size update has run.
+        QTRY_VERIFY_WITH_TIMEOUT(backend.currentFrame().isValid() && backend.position() > 0, 10000);
+        QCoreApplication::processEvents();
+        QVERIFY(backend.videoSize().height() > backend.videoSize().width());
+    }
+
+    void pausedVideoStillKnowsItsSize() {
+        QTemporaryDir state, folder;
+        QVERIFY(QFile::copy(m_clip, folder.filePath("clip.mkv")));
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        // Qt may preroll a frame while paused. Keep it out of the backend.
+        connect(&backend, &Backend::playerReadyChanged, &backend, [&backend] {
+            auto *sink = backend.findChild<QVideoSink *>();
+            QVERIFY(sink);
+            sink->blockSignals(true);
+        });
+        backend.open({folder.path()});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.hasVideo(), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.videoSize(), QSize(320, 180), 10000);
+        QVERIFY(!backend.playing());
+        QVERIFY(!backend.currentFrame().isValid());
     }
 
     void aFolderWaitsOnlyOnItsFirstFile() {
