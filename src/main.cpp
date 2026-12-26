@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QtConcurrent>
 #include <cmath>
+#include <csignal>
 #include <memory>
 #include <QGuiApplication>
 #include <QIcon>
@@ -34,6 +35,13 @@ int main(int argc, char *argv[]) {
     const bool help = first == "--help" || first == "-h";
     if (command || help)
         qputenv("QT_QPA_PLATFORM", "offscreen");
+
+#ifdef SIGPIPE
+    // A file manager can pass on a pipe whose reader has gone away.
+    // Failed diagnostic writes must not end playback in the viewer.
+    if (!command && !help)
+        std::signal(SIGPIPE, SIG_IGN);
+#endif
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("omaview");
