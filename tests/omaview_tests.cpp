@@ -28,6 +28,7 @@
 #include "exif.h"
 #include "fixtures.h"
 #include "frames.h"
+#include "hyprland.h"
 #include "mpris.h"
 #include "picture.h"
 #include "playlist.h"
@@ -939,6 +940,18 @@ private slots:
         QCOMPARE(theme.foreground(), QColor("#202020"));
         QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
         QVERIFY(theme.light());
+    }
+
+    void windowFitsTheFocusedMonitorAlone() {
+        // Two monitors side by side: the window gets the focused one's room,
+        // in logical pixels, turned if it's rotated, less its bar.
+        const QByteArray monitors = R"([
+            {"name":"DP-2","width":1920,"height":1080,"scale":1,"transform":0,"reserved":[0,24,0,0],"focused":false},
+            {"name":"DP-1","width":3840,"height":2160,"scale":2,"transform":1,"reserved":[0,24,0,0],"focused":true}
+        ])";
+        QCOMPARE(hyprland::focusedMonitor(monitors), QSize(1080, 1896));
+        QVERIFY(hyprland::focusedMonitor("").isEmpty());
+        QVERIFY(hyprland::focusedMonitor("unknown request").isEmpty());
     }
 
     void themeAsksHyprlandAgainOnlyWhenItReloads() {
