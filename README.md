@@ -50,6 +50,7 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `R` `Shift+R` | Turn right or left (the file isn't changed) |
 | `Space` | Pause or play an animation |
 | `Ctrl+P` | Print, to the default printer |
+| `Ctrl+Shift+P` | Choose settings and print |
 | `E` | Edit in Omasnap |
 
 ### Videos and music
@@ -107,7 +108,7 @@ Omaview speaks the language picked under Omarchy's Setup > Language, follows the
 - `ffmpeg`, for `ffprobe` and `ffmpeg`
 - `wl-clipboard`, so a copied frame outlives Omaview
 - PipeWire with WirePlumber (`pw-dump`, `wpctl`) for volume above 100%, optional
-- `xdg-desktop-portal` and a backend, for the open and save dialogs
+- `xdg-desktop-portal` and a backend, for the open, save and print dialogs
 - To build: `cmake`, `wayland-protocols`
 
 ## Development

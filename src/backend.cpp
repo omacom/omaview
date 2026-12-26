@@ -3,6 +3,9 @@
 #include <QAudioOutput>
 #include <QBuffer>
 #include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusUnixFileDescriptor>
 #include <QDir>
 #include <QEventLoopLocker>
 #include <QFileInfo>
@@ -12,6 +15,9 @@
 #include <QMediaMetaData>
 #include <QMediaPlayer>
 #include <QMutexLocker>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
@@ -1583,6 +1589,42 @@ void Backend::print() {
         QMetaObject::invokeMethod(qApp, [self, sent, name, message] {
             if (self)
                 emit self->notice(sent ? tr("Sent %1 to the printer").arg(name) : tr("Could not print: %1").arg(message));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::printWithOptions() {
+    if (!m_picture || !m_source.isLocalFile() || m_problem != Problem::None)
+        return;
+    // The portal shows the desktop's print dialog and prints what it's given:
+    // the picture, turned as it shows, as a PDF page of its own shape.
+    const QString path = m_source.toLocalFile(), name = fileName();
+    const int rotation = m_rotation;
+    QPointer<Backend> self(this);
+    (void)QtConcurrent::run([self, path, name, rotation] {
+        QEventLoopLocker keepRunning;
+        QString message;
+        const QImage image = picture::load(path, rotation, &message);
+        QTemporaryFile pdf;
+        if (!image.isNull() && pdf.open()) {
+            QPdfWriter writer(&pdf);
+            writer.setPageSize(QPageSize(QSizeF(image.size()), QPageSize::Point, {}, QPageSize::ExactMatch));
+            writer.setPageMargins({});
+            QPainter painter(&writer);
+            painter.drawImage(painter.viewport(), image);
+            painter.end();
+            pdf.seek(0);
+            QDBusMessage call = QDBusMessage::createMethodCall(
+                "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Print", "Print");
+            call << QString() << name << QVariant::fromValue(QDBusUnixFileDescriptor(pdf.handle())) << QVariantMap();
+            const QDBusMessage reply = QDBusConnection::sessionBus().call(call);
+            if (reply.type() == QDBusMessage::ReplyMessage)
+                return;
+            message = reply.errorMessage();
+        }
+        QMetaObject::invokeMethod(qApp, [self, message] {
+            if (self)
+                emit self->notice(tr("Could not print: %1").arg(message));
         }, Qt::QueuedConnection);
     });
 }

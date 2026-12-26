@@ -200,6 +200,8 @@ public:
     Q_INVOKABLE void rotate(int degrees);
     // Sends the picture, turned as it shows, to the default printer.
     Q_INVOKABLE void print();
+    // Asks for the printer, paper and color first, in the desktop's dialog.
+    Q_INVOKABLE void printWithOptions();
     // Moves the file shown to the Trash and shows the next; undoTrash() puts
     // the last one back where it was.
     Q_INVOKABLE bool trash();

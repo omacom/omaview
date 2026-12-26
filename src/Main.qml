@@ -59,6 +59,7 @@ ApplicationWindow {
         { keys: "R  Shift+R", action: qsTr("Turn right or left") },
         { keys: "Space", action: qsTr("Pause or play an animation") },
         { keys: "Ctrl+P", action: qsTr("Print") },
+        { keys: "Ctrl+Shift+P", action: qsTr("Choose settings and print") },
         { keys: "E", action: qsTr("Edit in Omasnap") }
     ]
     readonly property var videoShortcuts: [
@@ -410,6 +411,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+C", "Ctrl+Shift+C"]; enabled: backend.hasMedia; onActivated: backend.copy() }
     Shortcut { sequence: "Ctrl+S"; enabled: win.playable; onActivated: backend.saveFrame() }
     Shortcut { sequence: "Ctrl+P"; enabled: win.picture; onActivated: backend.print() }
+    Shortcut { sequence: "Ctrl+Shift+P"; enabled: win.picture; onActivated: backend.printWithOptions() }
     Shortcut { sequence: "E"; enabled: backend.canEdit; onActivated: backend.edit() }
     // Recoverable from the Trash, and with Ctrl+Z, so it doesn't ask first,
     // as Omarchy's imv binding didn't.
