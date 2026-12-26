@@ -103,8 +103,8 @@ Item {
                 readonly property string chapter: backend.chapterAt(preview.at * backend.duration)
                 text: Format.clock(preview.at * backend.duration) + (chapter !== "" ? "  ·  " + chapter : "")
                 color: "white"
-                font.family: "monospace"
-                font.pixelSize: 13
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(13 * theme.textScale)
             }
         }
     }

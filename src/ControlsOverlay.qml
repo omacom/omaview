@@ -14,9 +14,11 @@ Item {
     property Item picture
     // Narrow windows keep what matters most: play, the time, fullscreen.
     // Everything medium adds needs about 670px, and roomy's volume and
-    // audio track another 180, with room to spare for a wider font.
-    readonly property bool roomy: width >= 900
-    readonly property bool medium: width >= 720
+    // audio track another 180, with room to spare for a wider font. About 250px
+    // of it is text, which grows with Omarchy's text size.
+    readonly property real textGrowth: 250 * (Math.max(1, theme.textScale) - 1)
+    readonly property bool roomy: width >= 900 + textGrowth
+    readonly property bool medium: width >= 720 + textGrowth
 
     Rectangle {
         anchors.left: parent.left
@@ -48,7 +50,8 @@ Item {
         Text {
             text: backend.title
             color: "white"
-            font.pixelSize: 17
+            font.family: theme.fontFamily
+            font.pixelSize: Math.round(17 * theme.textScale)
             font.weight: Font.Medium
             elide: Text.ElideRight
             Layout.maximumWidth: overlay.width - 140
@@ -109,7 +112,8 @@ Item {
                 text: qsTr("%1 of %2").arg((backend.playlistIndex + 1).toLocaleString(Qt.locale(), 'f', 0))
                                       .arg(backend.playlistCount.toLocaleString(Qt.locale(), 'f', 0))
                 color: "white"
-                font.pixelSize: 13
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(13 * theme.textScale)
             }
             ControlButton {
                 visible: backend.playlistCount > 1
@@ -226,8 +230,8 @@ Item {
                 text: backend.duration > 0 ? Format.clock(backend.position) + "  /  " + Format.clock(backend.duration)
                                            : Format.clock(backend.position)
                 color: "white"
-                font.family: "monospace"
-                font.pixelSize: 13
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(13 * theme.textScale)
             }
             Item { Layout.fillWidth: true }
             ControlButton {

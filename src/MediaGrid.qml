@@ -141,7 +141,8 @@ FocusScope {
                         width: parent.width
                         text: tile.modelData.split("/").pop()
                         color: "#c8c8cc"
-                        font.pixelSize: 13
+                        font.family: theme.fontFamily
+                        font.pixelSize: Math.round(13 * theme.textScale)
                         elide: Text.ElideMiddle
                         horizontalAlignment: Text.AlignHCenter
                     }
