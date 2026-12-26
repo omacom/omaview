@@ -193,6 +193,8 @@ public:
     Q_INVOKABLE QString chapterAt(qint64 ms) const;
     // The picture, turned as it shows, or the video's frame on screen.
     Q_INVOKABLE void copy();
+    // The file's name, or its full path, as text.
+    Q_INVOKABLE void copyName(bool fullPath);
     Q_INVOKABLE void saveFrame();
     Q_INVOKABLE void edit();
     // Turns the picture as it shows, by quarter turns; the file is never

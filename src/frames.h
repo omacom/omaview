@@ -16,9 +16,10 @@ QImage extract(const QString &path, double seconds, QString *error = nullptr);
 // Writes a PNG atomically, with the permissions a new file would have.
 bool savePng(const QImage &image, const QString &path, QString *error = nullptr);
 
-// Puts a PNG on the Wayland clipboard through wl-copy, which keeps serving it
-// after Omaview quits; false when wl-copy isn't there or fails.
-bool copyWithWlCopy(const QByteArray &png);
+// Puts data of a MIME type, a PNG by default, on the Wayland clipboard through
+// wl-copy, which keeps serving it after Omaview quits; false when wl-copy isn't
+// there or fails.
+bool copyWithWlCopy(const QByteArray &data, const QString &mimeType = QStringLiteral("image/png"));
 
 // The scrub previews' layout: count tiles of tileSize in rows of columns,
 // one every interval seconds, the first at interval / 2.

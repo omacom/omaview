@@ -82,6 +82,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 | `F` / `Esc` | Fullscreen / leave fullscreen or hide the controls |
 | `I` | What's in the file: streams and chapters, or the camera's details |
 | `Ctrl+C` | Copy the picture as it shows, or the video's frame |
+| `Y` / `Shift+Y` | Copy the file name / the full path |
 | `Delete` / `Ctrl+Z` | Move to the Trash and show the next / bring it back |
 | `Ctrl+O` | Open files |
 | `?` | Every shortcut |
