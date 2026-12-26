@@ -147,6 +147,7 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    m_controlsShown = m_preferences.value("controlsShown").toBool(true);
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -1376,6 +1377,14 @@ void Backend::toggleMute() {
     applyVolume();
     setPreference("muted", m_muted);
     emit volumeChanged();
+}
+
+void Backend::setControlsShown(bool shown) {
+    if (m_controlsShown == shown)
+        return;
+    m_controlsShown = shown;
+    setPreference("controlsShown", shown);
+    emit controlsShownChanged();
 }
 
 void Backend::cycleSubtitles() {

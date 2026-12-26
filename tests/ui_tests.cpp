@@ -355,6 +355,69 @@ private slots:
         close(w);
     }
 
+    void controlsChoiceSurvivesRelaunch() {
+        const QString state = m_dir.filePath("controls");
+        {
+            auto w = open(state);
+            QVERIFY(w->window);
+            QVERIFY(QTest::qWaitForWindowExposed(w->window));
+            w->window->requestActivate();
+            QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+            QVERIFY(w->window->property("overlayShown").toBool());
+            QVERIFY(w->backend->controlsShown());
+
+            // Esc hides the controls for this window without changing the saved choice.
+            QTest::keyClick(w->window, Qt::Key_Escape);
+            QVERIFY(!w->window->property("overlayShown").toBool());
+            QVERIFY(w->backend->controlsShown());
+
+            // Tab toggles them and remembers the choice.
+            QTest::keyClick(w->window, Qt::Key_Tab);
+            QVERIFY(w->window->property("overlayShown").toBool());
+            QVERIFY(w->backend->controlsShown());
+            QTest::keyClick(w->window, Qt::Key_Tab);
+            QVERIFY(!w->window->property("overlayShown").toBool());
+            QVERIFY(!w->backend->controlsShown());
+
+            QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+            close(w);
+        }
+
+        // A new window reading the same positions.json starts with Tab's saved choice.
+        {
+            auto w = open(state);
+            QVERIFY(w->window);
+            QVERIFY(QTest::qWaitForWindowExposed(w->window));
+            w->window->requestActivate();
+            QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+            QVERIFY(!w->window->property("overlayShown").toBool());
+            QVERIFY(!w->backend->controlsShown());
+
+            // Tab brings them back and saves that; Esc hides them only for this window.
+            QTest::keyClick(w->window, Qt::Key_Tab);
+            QVERIFY(w->window->property("overlayShown").toBool());
+            QVERIFY(w->backend->controlsShown());
+            QTest::keyClick(w->window, Qt::Key_Escape);
+            QVERIFY(!w->window->property("overlayShown").toBool());
+            QVERIFY(w->backend->controlsShown());
+
+            QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+            close(w);
+        }
+
+        {
+            auto w = open(state);
+            QVERIFY(w->window);
+            QVERIFY(QTest::qWaitForWindowExposed(w->window));
+            QVERIFY(w->window->property("overlayShown").toBool());
+            QVERIFY(w->backend->controlsShown());
+            QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+            close(w);
+        }
+    }
+
     void endOffersTheNextFile() {
         auto w = open(m_dir.filePath("end"));
         QVERIFY(w->window);

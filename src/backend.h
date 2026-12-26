@@ -66,6 +66,7 @@ class Backend : public QObject {
     // PipeWire's wpctl is at hand to raise the stream past what Qt allows.
     Q_PROPERTY(double maxVolume READ maxVolume CONSTANT)
     Q_PROPERTY(bool looping READ looping NOTIFY loopingChanged)
+    Q_PROPERTY(bool controlsShown READ controlsShown WRITE setControlsShown NOTIFY controlsShownChanged)
     Q_PROPERTY(double rate READ rate NOTIFY rateChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool stopped READ stopped NOTIFY playingChanged)
@@ -127,6 +128,8 @@ public:
     double volume() const { return m_volume; }
     double maxVolume() const { return m_maxVolume; }
     bool looping() const { return m_looping; }
+    bool controlsShown() const { return m_controlsShown; }
+    void setControlsShown(bool shown);
     bool muted() const { return m_muted; }
     double rate() const { return m_rate; }
     // Translated when read, so a language switch re-renders it.
@@ -242,6 +245,7 @@ signals:
     // waiting for a file.
     void nothingToOpen();
     void loopingChanged();
+    void controlsShownChanged();
     void rateChanged();
     void errorChanged();
     void subtitleTextChanged();
@@ -370,6 +374,7 @@ private:
     bool m_holdPlayback = false;
     bool m_heldBehindGrid = false;
     bool m_muted = false;
+    bool m_controlsShown = true;
     double m_rate = 1.0;
 
     probe::Info m_probe;

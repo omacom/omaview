@@ -742,6 +742,36 @@ private slots:
 
     // The backend, with the real player and no audio device.
 
+    void controlsShownIsRemembered() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            QVERIFY(backend.controlsShown());
+            QSignalSpy changed(&backend, &Backend::controlsShownChanged);
+            backend.setControlsShown(true);
+            QCOMPARE(changed.count(), 0);
+            backend.setControlsShown(false);
+            QVERIFY(!backend.controlsShown());
+            QCOMPARE(changed.count(), 1);
+            backend.flush();
+        }
+        QCOMPARE(Positions(options.positionsPath).preferences().value("controlsShown").toBool(true), false);
+        {
+            Backend backend(options);
+            QVERIFY(!backend.controlsShown());
+            backend.setControlsShown(true);
+            QVERIFY(backend.controlsShown());
+            backend.flush();
+        }
+        QCOMPARE(Positions(options.positionsPath).preferences().value("controlsShown").toBool(false), true);
+        Backend fresh(options);
+        QVERIFY(fresh.controlsShown());
+    }
+
     void tracksFollowTheReadersLanguage() {
         QTemporaryDir state;
         Backend::Options options;
