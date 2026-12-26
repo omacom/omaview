@@ -20,6 +20,10 @@ ApplicationWindow {
     // before the first one arrives.
     property bool opening: false
     visible: !holding
+    onSceneGraphError: (error, message) => {
+        console.error(message)
+        Qt.exit(1)
+    }
     // A picture slow to decode doesn't keep the window away for long.
     Timer { running: win.holding; interval: 1500; onTriggered: win.holding = false }
     title: backend.hasMedia ? backend.title : qsTr("Media Viewer")
