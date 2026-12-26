@@ -12,6 +12,7 @@ Item {
     property real dragFraction: -1
     readonly property real shownFraction: dragFraction >= 0 ? dragFraction : fraction
     readonly property real hoverFraction: hover.hovered && width > 0 ? Math.max(0, Math.min(1, hover.point.position.x / width)) : -1
+    readonly property bool dragging: dragFraction >= 0
     LayoutMirroring.enabled: false
     LayoutMirroring.childrenInherit: true
     height: expanded ? 28 : 3
