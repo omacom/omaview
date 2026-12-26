@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QImage>
 #include <QQuickAsyncImageProvider>
+#include <QSize>
+#include <QString>
 #include <QThreadPool>
 #include <atomic>
 #include <memory>
@@ -20,3 +23,13 @@ private:
     // Set as it goes, so the ffmpegs it started stop rather than outlive it.
     std::shared_ptr<std::atomic_bool> m_stopping = std::make_shared<std::atomic_bool>(false);
 };
+
+namespace thumbnails {
+
+// Picture tiles for the grid: decoded once at a fixed width, then kept
+// under ~/.cache/omaview/thumbs (outside Syncthing) by path/size/mtime.
+QString cacheDirectory();
+constexpr qint64 cacheLimit = 512LL * 1024 * 1024;
+QImage picture(const QString &path, const QSize &requested);
+
+}  // namespace thumbnails

@@ -4,7 +4,9 @@ import QtQuick.Window
 // Ctrl+M: every file in the folder as a tile, the one shown picked. The
 // pick follows the pointer as it moves, and the arrows while they're used;
 // Enter or a click opens it, Esc goes back. A picked video flips through ten
-// frames from across it, as a silent preview of the whole thing.
+// frames from across it, as a silent preview of the whole thing. As you scroll,
+// a floating month/year fades in at the top right and out again after a short
+// pause.
 FocusScope {
     id: grid
     objectName: "grid"
@@ -48,11 +50,32 @@ FocusScope {
         // A pick made with the keys scrolls into view; one made with the
         // pointer is already there.
         property bool byKeys: false
+        // Month/year of the tiles under the top of the view (Photos-style).
+        property string timelineLabel: ""
+        function refreshTimeline() {
+            if (count <= 0) {
+                timelineLabel = ""
+                timeline.hide()
+                return
+            }
+            // First tile whose top is at or below the top of the viewport.
+            let index = indexAt(contentX + cellWidth / 2, contentY + 1)
+            if (index < 0)
+                index = indexAt(contentX + cellWidth / 2, contentY + cellHeight / 2)
+            if (index < 0)
+                index = Math.max(0, Math.min(count - 1, Math.floor(contentY / cellHeight) * columns))
+            const path = backend.playlist[index]
+            timelineLabel = path ? backend.monthYearOf(path) : ""
+            timeline.pulse()
+        }
         onCurrentIndexChanged: {
             if (byKeys)
                 positionViewAtIndex(currentIndex, GridView.Contain)
             byKeys = false
         }
+        onContentYChanged: refreshTimeline()
+        onCountChanged: Qt.callLater(refreshTimeline)
+        onModelChanged: Qt.callLater(refreshTimeline)
         // The pointer picks what it moves over; resting, it leaves the keys'
         // pick alone, even as the keys scroll the tiles under it, which Qt
         // reports as hovering too. Only a move on screen counts.
@@ -72,12 +95,18 @@ FocusScope {
         cellHeight: tileHeight + gap
         model: backend.playlist
         currentIndex: backend.playlistIndex
-        cacheBuffer: height
+        cacheBuffer: height * 3
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: true
         highlightFollowsCurrentItem: false
-        Component.onCompleted: positionViewAtIndex(currentIndex, GridView.Center)
-        onColumnsChanged: Qt.callLater(() => positionViewAtIndex(currentIndex, GridView.Contain))
+        Component.onCompleted: {
+            positionViewAtIndex(currentIndex, GridView.Center)
+            refreshTimeline()
+        }
+        onColumnsChanged: Qt.callLater(() => {
+            positionViewAtIndex(currentIndex, GridView.Contain)
+            refreshTimeline()
+        })
 
         Keys.onReturnPressed: grid.picked(currentIndex)
         Keys.onEnterPressed: grid.picked(currentIndex)
@@ -122,7 +151,8 @@ FocusScope {
                     visible: tile.kind !== "audio"
                     source: tile.kind === "audio" ? "" : "image://thumbnail/" + tile.address
                     sourceSize: Qt.size(view.decodeWidth, Math.round(view.decodeWidth * 3 / 4))
-                    fillMode: Image.PreserveAspectCrop
+                    // Whole picture in the tile — crop made portraits unrecognisable.
+                    fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
                 // A song has no picture of its own here: its name.
@@ -159,7 +189,7 @@ FocusScope {
                         visible: started
                         onStatusChanged: if (status === Image.Ready) started = true
                         source: "image://thumbnail/frame/" + frame + "/" + tile.address
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         retainWhileLoading: true
                         Timer {
@@ -188,6 +218,64 @@ FocusScope {
             }
             TapHandler {
                 onTapped: grid.picked(tile.index)
+            }
+        }
+    }
+
+    // Floating month/year at the top right while you scroll; fades away
+    // two seconds after the view settles.
+    Item {
+        id: timeline
+        objectName: "gridTimeline"
+        anchors.right: parent.right
+        anchors.rightMargin: view.gap + 8
+        anchors.top: parent.top
+        anchors.topMargin: view.gap + 4
+        width: chip.width
+        height: chip.height
+        opacity: 0
+        visible: opacity > 0.01
+        z: 2
+
+        function pulse() {
+            if (!label.text) {
+                hide()
+                return
+            }
+            opacity = 1
+            dateHide.restart()
+        }
+        function hide() {
+            dateHide.stop()
+            opacity = 0
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 220
+                easing.type: Easing.InOutQuad
+            }
+        }
+        Timer {
+            id: dateHide
+            interval: 2000
+            onTriggered: timeline.opacity = 0
+        }
+
+        Rectangle {
+            id: chip
+            width: label.implicitWidth + 20
+            height: label.implicitHeight + 12
+            radius: Math.min(8, theme.radius)
+            color: Qt.rgba(0, 0, 0, 0.55)
+            Text {
+                id: label
+                objectName: "gridTimelineLabel"
+                anchors.centerIn: parent
+                text: view.timelineLabel
+                color: "#f2f2f4"
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
             }
         }
     }

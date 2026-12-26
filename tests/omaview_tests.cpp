@@ -35,6 +35,7 @@
 #include "probe.h"
 #include "subtitles.h"
 #include "theme.h"
+#include "thumbnails.h"
 #include "translator.h"
 
 namespace {
@@ -365,6 +366,30 @@ private slots:
             cNames << QFileInfo(path).fileName();
         QLocale::setDefault(savedLocale);
         QCOMPARE(cNames, (QStringList{"cover.jpg", "Episode 1.mp4", "episode 2.mkv", "Episode 10.mkv", "song.flac"}));
+    }
+
+
+    void monthYearPrefersExifThenCache() {
+        QTemporaryDir dir, state;
+        const QString path = dir.filePath("shot.jpg");
+        QVERIFY(writePhoto(path, QSize(40, 30), 1));
+        // EXIF in writePhoto is 2026-07-14; mtime is "now" — label must use EXIF.
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.takenCachePath = state.filePath("taken.json");
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            QCOMPARE(backend.monthYearOf(path), QLocale().toString(QDate(2026, 7, 1), "MMMM yyyy"));
+            backend.flush();
+        }
+        QVERIFY(QFileInfo::exists(options.takenCachePath));
+        // A second backend reads the same answer from the cache file without
+        // needing the JPEG again (stamp still matches Positions::key).
+        Backend again(options);
+        QCOMPARE(again.monthYearOf(path), QLocale().toString(QDate(2026, 7, 1), "MMMM yyyy"));
+        QCOMPARE(again.monthYearOf(dir.filePath("missing.jpg")), QString());
     }
 
     void songsAndPicturesDontMix() {
@@ -708,6 +733,21 @@ private slots:
         QVERIFY(first != last);
         QVERIFY(frames::filmstripFrame(m_clip, frames::filmstripFrames).isNull());
         QVERIFY(QFileInfo::exists(frames::previewCacheDirectory() + "/" + Positions::key(m_clip) + ".strip.jpg"));
+    }
+
+
+    void pictureThumbsAreCachedOutsideTheLibrary() {
+        const QSize tile(160, 120);
+        const QImage first = thumbnails::picture(m_picture, tile);
+        QVERIFY(!first.isNull());
+        const QString cache = thumbnails::cacheDirectory() + "/" + Positions::key(m_picture) + ".jpg";
+        QVERIFY(cache.startsWith(m_home.filePath("cache")));
+        // Disk write is async; wait briefly for the cache file.
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(cache), 2000);
+        const QImage again = thumbnails::picture(m_picture, tile);
+        QCOMPARE(again.size(), first.size());
+        frames::prunePreviewCache(thumbnails::cacheDirectory(), 0);
+        QVERIFY(!QFileInfo::exists(cache));
     }
 
     // Previews
