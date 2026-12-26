@@ -35,4 +35,8 @@ Info read(const QString &path);
 // and then by a further quarter turns clockwise (90, 180, 270).
 QImage load(const QString &path, int rotation = 0, QString *error = nullptr);
 
+// Qt's default 256 MB QImageReader cap rejects ~100 MP photos (~400 MB RGBA).
+// Raises the process-wide limit unless QT_IMAGEIO_MAXALLOC is set.
+void raiseAllocationLimit();
+
 }  // namespace picture
