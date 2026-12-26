@@ -1,2 +1,7 @@
 /build/
 __pycache__/
+/packaging/src/
+/packaging/pkg/
+/packaging/omaview/
+/packaging/*.pkg.tar.*
+/packaging/SHA256SUMS
