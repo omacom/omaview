@@ -271,6 +271,25 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(subtitle->property("text").toString().contains("driving"), 8000);
         w->backend->seek(4500);
         QTRY_COMPARE(subtitle->property("text").toString(), QString("Then we walked."));
+        const int baseSubSize = subtitle->property("font").value<QFont>().pixelSize();
+        QTest::keyClick(w->window, Qt::Key_BracketRight, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 1.1);
+        QCOMPARE(levelValue->property("text").toString(), QString("110%"));
+        QVERIFY(subtitle->property("font").value<QFont>().pixelSize() > baseSubSize);
+        QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::ControlModifier);
+        QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 0.9);
+        QCOMPARE(levelValue->property("text").toString(), QString("90%"));
+        QVERIFY(subtitle->property("font").value<QFont>().pixelSize() < baseSubSize);
+        for (int i = 0; i < 6; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 0.5);
+        for (int i = 0; i < 25; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketRight, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 2.5);
+        for (int i = 0; i < 15; ++i)
+            QTest::keyClick(w->window, Qt::Key_BracketLeft, Qt::ControlModifier);
+        QCOMPARE(w->backend->subtitleScale(), 1.0);
         w->backend->seek(1500);
         shot(w.get(), "1-bare");
 

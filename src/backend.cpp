@@ -147,6 +147,7 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    m_subtitleScale = std::clamp(std::round(m_preferences.value("subtitleScale").toDouble(1.0) * 10) / 10, 0.5, 2.5);
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -1376,6 +1377,15 @@ void Backend::toggleMute() {
     applyVolume();
     setPreference("muted", m_muted);
     emit volumeChanged();
+}
+
+void Backend::changeSubtitleScale(double delta) {
+    const double next = std::clamp(std::round((m_subtitleScale + delta) * 10) / 10, 0.5, 2.5);
+    if (next == m_subtitleScale)
+        return;
+    m_subtitleScale = next;
+    setPreference("subtitleScale", m_subtitleScale);
+    emit subtitleScaleChanged();
 }
 
 void Backend::cycleSubtitles() {
