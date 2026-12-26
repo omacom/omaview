@@ -54,8 +54,10 @@ class FakePicker : public FilePicker {
 public:
     using FilePicker::FilePicker;
     void openMedia() override { ++opens; }
+    void openDirectory() override { ++folderOpens; }
     void saveImage(const QUrl &url) override { suggested = url; }
     int opens = 0;
+    int folderOpens = 0;
     QUrl suggested;
 };
 
@@ -638,6 +640,80 @@ private slots:
         // Held to the window's least width, the tile stretches to 304 across,
         // and the window is as tall as it then is.
         QTRY_COMPARE(w->window->size(), QSize(320, 16 + 228 + 8));
+        close(w);
+    }
+
+    // A folder's grid takes its subfolders in with Ctrl+Shift+M or the
+    // switch in its corner, and leaves them out again; Ctrl+Shift+O asks for
+    // a folder.
+    void aFolderTakesItsSubfoldersFromTheGrid() {
+        const QString archive = m_dir.filePath("archive");
+        QVERIFY(QDir().mkpath(archive + "/2019/June"));
+        QVERIFY(QDir().mkpath(archive + "/2020"));
+        for (const QString &file : {archive + "/cover.png", archive + "/2019/June/beach.png", archive + "/2020/snow.png"})
+            QVERIFY(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240",
+                                                 "-frames:v", "1", file}) == 0);
+        auto w = open(m_dir.filePath("archive-state"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->backend->open({archive});
+        QTRY_VERIFY(w->window->property("gridShown").toBool());
+        QTRY_VERIFY(find<QQuickItem>(w.get(), "gridView"));
+        auto *grid = find<QQuickItem>(w.get(), "gridView");
+        QTRY_COMPARE(grid->property("count").toInt(), 1);
+        auto *chip = find<QQuickItem>(w.get(), "subfolders");
+        QVERIFY(chip->isVisible());
+        auto *button = find<QQuickItem>(w.get(), "subfoldersButton");
+        QVERIFY(!button->property("checked").toBool());
+        QCOMPARE(button->property("text").toString(), QString("Include subfolders"));
+
+        // The key brings them in, and the window grows to the new tiles.
+        const int wide = w->window->width();
+        QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(grid->property("count").toInt(), 3);
+        QTRY_VERIFY(button->property("checked").toBool());
+        QTRY_VERIFY(w->window->width() > wide);
+        QCOMPARE(grid->property("currentIndex").toInt(), 0);
+        QVERIFY(w->window->property("gridShown").toBool());
+        shot(w.get(), "14-grid-subfolders");
+        // A file in a subfolder is titled by where it is. The pointer picks
+        // its tile, as a resting pointer would take back the arrows' pick.
+        QTRY_VERIFY(grid->property("columns").toInt() > 1);
+        QTest::mouseMove(w->window, grid->mapToScene(QPointF(grid->property("cellWidth").toDouble() * 1.5, 40)).toPoint());
+        QTRY_COMPARE(grid->property("currentIndex").toInt(), 1);
+        QTest::keyClick(w->window, Qt::Key_Return);
+        QTRY_VERIFY(!w->window->property("gridShown").toBool());
+        QTRY_COMPARE(w->backend->title(), QString("2019/June/beach.png"));
+        QCOMPARE(w->window->property("title").toString(), QString("2019/June/beach.png"));
+
+        // From the file, the key shows the grid again, leaving them out.
+        QTest::keyClick(w->window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(w->window->property("gridShown").toBool());
+        QTRY_VERIFY(!w->backend->subfolders());
+        QTRY_VERIFY(find<QQuickItem>(w.get(), "gridView"));
+        QTRY_COMPARE(find<QQuickItem>(w.get(), "gridView")->property("count").toInt(), 1);
+
+        // The switch does what the key does.
+        button = find<QQuickItem>(w.get(), "subfoldersButton");
+        QTRY_VERIFY(button->isVisible());
+        const QPointF centre = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+        QTest::mouseClick(w->window, Qt::LeftButton, {}, centre.toPoint());
+        QTRY_VERIFY(w->backend->subfolders());
+        QTRY_COMPARE(find<QQuickItem>(w.get(), "gridView")->property("count").toInt(), 3);
+
+        // Ctrl+Shift+O asks for a folder, Ctrl+O still for files.
+        QTest::keyClick(w->window, Qt::Key_O, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(w->picker->folderOpens, 1);
+        QCOMPARE(w->picker->opens, 0);
+        // The ? overlay lists both keys.
+        QStringList keys;
+        for (const QVariant &row : w->window->property("shortcutList").toList())
+            keys << row.toMap().value("keys").toString();
+        QVERIFY(keys.contains("Ctrl+Shift+M"));
+        QVERIFY(keys.contains("Ctrl+Shift+O"));
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
 

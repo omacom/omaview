@@ -74,10 +74,22 @@ FocusScope {
         currentIndex: backend.playlistIndex
         cacheBuffer: height
         boundsBehavior: Flickable.StopAtBounds
+        // The last row scrolls clear of the subfolders switch.
+        bottomMargin: subfolders.visible ? subfolders.height + 16 : 0
         keyNavigationEnabled: true
         highlightFollowsCurrentItem: false
         Component.onCompleted: positionViewAtIndex(currentIndex, GridView.Center)
         onColumnsChanged: Qt.callLater(() => positionViewAtIndex(currentIndex, GridView.Contain))
+        // Listed again, the file shown is picked again among the new tiles.
+        Connections {
+            target: backend
+            function onFolderChanged() {
+                Qt.callLater(() => {
+                    view.currentIndex = backend.playlistIndex
+                    view.positionViewAtIndex(view.currentIndex, GridView.Center)
+                })
+            }
+        }
 
         Keys.onReturnPressed: grid.picked(currentIndex)
         Keys.onEnterPressed: grid.picked(currentIndex)
@@ -188,6 +200,60 @@ FocusScope {
             }
             TapHandler {
                 onTapped: grid.picked(tile.index)
+            }
+        }
+    }
+
+    // The folder's subfolders, in or out, as Ctrl+Shift+M does: in the end
+    // corner, over the tiles, as the corner of a bare picture is. What an
+    // action came to shows here for a moment, as the grid covers the middle.
+    Rectangle {
+        id: subfolders
+        objectName: "subfolders"
+        visible: backend.folder !== ""
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        width: Math.min(parent.width - 32, row.implicitWidth + 12)
+        height: row.implicitHeight + 12
+        radius: Math.min(4, theme.radius)
+        color: Qt.rgba(theme.background.r, theme.background.g, theme.background.b, 0.85)
+        property string message
+        Timer { id: messageTimer; interval: 2500; onTriggered: subfolders.message = "" }
+        Connections {
+            target: backend
+            function onNotice(text) {
+                subfolders.message = text
+                messageTimer.restart()
+            }
+        }
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: 6
+            Text {
+                objectName: "subfoldersMessage"
+                visible: subfolders.message !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 8
+                text: subfolders.message
+                textFormat: Text.PlainText
+                color: theme.foreground
+                font.pixelSize: 13
+                elide: Text.ElideMiddle
+                width: Math.min(implicitWidth, grid.width * 0.5)
+            }
+            ControlButton {
+                objectName: "subfoldersButton"
+                icon: "folders"
+                text: backend.listing ? qsTr("Reading…") : qsTr("Include subfolders")
+                checked: backend.subfolders
+                label: qsTr("Include subfolders")
+                shortcut: "Ctrl+Shift+M"
+                Accessible.checkable: true
+                Accessible.checked: backend.subfolders
+                onClicked: backend.toggleSubfolders()
             }
         }
     }

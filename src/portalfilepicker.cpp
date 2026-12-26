@@ -133,6 +133,18 @@ void PortalFilePicker::openMedia() {
     requestFile(QStringLiteral("OpenFile"), tr("Open"), options, Action::Open);
 }
 
+// A folder, picked as a folder: the portal's directory mode, which hands back
+// the folder rather than a file in it.
+void PortalFilePicker::openDirectory() {
+    QVariantMap options;
+    options.insert(QStringLiteral("accept_label"), tr("Open"));
+    options.insert(QStringLiteral("modal"), true);
+    options.insert(QStringLiteral("directory"), true);
+    options.insert(QStringLiteral("current_folder"), portalPathBytes(openFolder()));
+
+    requestFile(QStringLiteral("OpenFile"), tr("Open a folder"), options, Action::Open);
+}
+
 void PortalFilePicker::saveImage(const QUrl &suggestedUrl) {
     const QFileInfo target(suggestedUrl.toLocalFile());
 

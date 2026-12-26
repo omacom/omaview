@@ -13,6 +13,8 @@ public:
     virtual ~FilePicker() = default;
 
     virtual void openMedia() = 0;
+    // A folder, which is opened as openMedia's files are.
+    virtual void openDirectory() = 0;
     virtual void saveImage(const QUrl &suggestedUrl) = 0;
 
 signals:

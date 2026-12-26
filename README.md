@@ -4,7 +4,7 @@ Omarchy's picture viewer and media player, listed in the launcher as Media Viewe
 
 ![A photo, with its controls](screenshots/picture.jpg)
 
-Ctrl+M, or opening a folder, shows everything in it as a grid. Pictures fill in as they decode, and the video under the pointer flips through frames from across the whole of it, silently, so you can tell one clip from the next before opening any.
+Ctrl+M, or opening a folder, shows everything in it as a grid. Pictures fill in as they decode, and the video under the pointer flips through frames from across the whole of it, silently, so you can tell one clip from the next before opening any. Ctrl+Shift+M, or Include subfolders in the grid's corner, brings in the files of the folders inside it, a photo archive's years and months say, as one grid, and takes them out again. A folder holding nothing but folders opens with them already in.
 
 ![The folder as a grid, a film previewing in its tile](screenshots/grid.jpg)
 
@@ -26,7 +26,7 @@ Videos play through ffmpeg: Qt Multimedia's FFmpeg backend decodes, on the GPU w
 
 ## Command line
 
-`omaview photo.jpg` (or `omaview open photo.jpg`) opens a file with the others in its folder to step through. A photo's folder brings its pictures and videos, a song's its songs and videos, and a video's everything, but songs and pictures never mix: an album doesn't show its cover as a track. Several files given at once are the playlist, in that order. A folder (`omaview ~/Pictures`) opens as the grid of its pictures and videos, or of its songs and videos when it holds more songs than pictures, as an album with its cover does.
+`omaview photo.jpg` (or `omaview open photo.jpg`) opens a file with the others in its folder to step through. A photo's folder brings its pictures and videos, a song's its songs and videos, and a video's everything, but songs and pictures never mix: an album doesn't show its cover as a track. Several files given at once are the playlist, in that order. A folder (`omaview ~/Pictures`) opens as the grid of its pictures and videos, or of its songs and videos when it holds more songs than pictures, as an album with its cover does. `omaview -r ~/Pictures` (or `--recursive`) brings the folders inside it too, as one grid: each folder's files together, before its subfolders', and a file's title says which folder it is in. Hidden folders are left out, and links to folders aren't followed.
 
 These need no display, take `--json`, and exit 0 or 1 with the reason on stderr:
 
@@ -77,6 +77,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 |---|---|
 | `N` `P` | Next or previous file |
 | `Ctrl+M` | Every file in the folder as a grid; the video under the pointer flips through frames from across it |
+| `Ctrl+Shift+M` | The same with its subfolders' files, or without them again |
 | `Ctrl++` `Ctrl+−` | Bigger or smaller tiles in the grid |
 | `Tab` | Show or hide the controls |
 | `F` / `Esc` | Fullscreen / leave fullscreen or hide the controls |
@@ -84,6 +85,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 | `Ctrl+C` | Copy the picture as it shows, or the video's frame |
 | `Delete` / `Ctrl+Z` | Move to the Trash and show the next / bring it back |
 | `Ctrl+O` | Open files |
+| `Ctrl+Shift+O` | Open a folder |
 | `?` | Every shortcut |
 | `Q` | Quit |
 

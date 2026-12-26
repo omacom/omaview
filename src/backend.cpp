@@ -236,8 +236,15 @@ QString Backend::fileName() const {
     return m_source.isLocalFile() ? QFileInfo(m_source.toLocalFile()).fileName() : m_source.toString();
 }
 
+// A file in a subfolder of the folder opened says which: "2019/June/a.jpg",
+// or "2019/June/Song Title" for one with a title of its own.
 QString Backend::title() const {
-    return !m_title.isEmpty() ? m_title : fileName();
+    QString relative;
+    if (!m_root.isEmpty() && m_source.isLocalFile() && m_source.toLocalFile().startsWith(m_root))
+        relative = m_source.toLocalFile().mid(m_root.size());
+    if (m_title.isEmpty())
+        return relative.isEmpty() ? fileName() : relative;
+    return relative.section('/', 0, -2, QString::SectionIncludeTrailingSep) + m_title;
 }
 
 bool Backend::playing() const {
@@ -434,7 +441,7 @@ void Backend::setRhi(QRhi *rhi) {
         m_sink->setRhi(rhi);
 }
 
-void Backend::open(const QStringList &arguments) {
+void Backend::open(const QStringList &arguments, bool subfolders) {
     // Whatever was opened last wins over a folder still being listed.
     const quint64 list = ++m_listGeneration;
     // Files only: a URL is a stream, which is mpv's job.
@@ -452,27 +459,39 @@ void Backend::open(const QStringList &arguments) {
         openItems(paths, false);
         return;
     }
+    // One folder is the one the grid shows, which can be listed again with
+    // its subfolders or without them; several folders' files keep their names.
+    const QString directory = paths.size() == 1 ? QDir(paths.first()).absolutePath() : QString();
     // A folder is its files, shown as the grid, and listed in the background
     // so a big or slow one never holds up the window.
     QPointer<Backend> self(this);
-    (void)QtConcurrent::run([self, paths, list] {
+    (void)QtConcurrent::run([self, paths, list, subfolders, directory] {
         QEventLoopLocker keepRunning;
         QStringList items;
         for (const QString &path : paths)
-            items << (QFileInfo(path).isDir() ? playlist::folder(path) : QStringList{path});
-        QMetaObject::invokeMethod(qApp, [self, items, list] {
+            items << (QFileInfo(path).isDir() ? playlist::folder(path, subfolders) : QStringList{path});
+        // A folder of nothing but folders, an archive's of years say, shows
+        // what is in them rather than nothing at all.
+        bool deep = subfolders;
+        if (items.isEmpty() && !subfolders && !directory.isEmpty()) {
+            items = playlist::folder(directory, true);
+            deep = true;
+        }
+        QMetaObject::invokeMethod(qApp, [self, items, list, directory, deep] {
             if (self && self->m_listGeneration == list)
-                self->openItems(items, true);
+                self->openItems(items, true, directory, deep);
         }, Qt::QueuedConnection);
     });
 }
 
-void Backend::openItems(const QStringList &items, bool folder) {
+void Backend::openItems(const QStringList &items, bool folder, const QString &directory, bool subfolders) {
     if (items.isEmpty()) {
         emit nothingToOpen();
         return;
     }
     rememberPosition();
+    m_root = subfolders ? playlist::root(directory) : QString();
+    setFolder(directory, subfolders && !directory.isEmpty());
     m_playlist = items;
     m_index = -1;
     m_holdPlayback = folder;
@@ -493,10 +512,89 @@ void Backend::openItems(const QStringList &items, bool folder) {
                     return;
                 self->m_playlist = siblings;
                 self->m_index = std::max<int>(0, int(siblings.indexOf(file)));
+                self->setFolder(QFileInfo(file).absolutePath(), false);
                 emit self->playlistChanged();
             }, Qt::QueuedConnection);
         });
     }
+}
+
+void Backend::toggleSubfolders() {
+    setSubfolders(!(relisting() ? m_wantSubfolders : m_subfolders));
+}
+
+void Backend::setSubfolders(bool subfolders) {
+    if (m_folder.isEmpty())
+        return;
+    // While the folder is read again, the newest request wins: the same one
+    // again is already on its way, and the other undoes it.
+    if (relisting()) {
+        if (subfolders == m_wantSubfolders)
+            return;
+        if (subfolders == m_subfolders) {
+            ++m_listGeneration;
+            m_relist = 0;
+            setListing(false);
+            return;
+        }
+    } else if (subfolders == m_subfolders) {
+        return;
+    }
+    // As any open, whatever is opened or picked meanwhile wins.
+    const quint64 list = ++m_listGeneration;
+    m_relist = list;
+    m_wantSubfolders = subfolders;
+    setListing(true);
+    const QString directory = m_folder;
+    QPointer<Backend> self(this);
+    (void)QtConcurrent::run([self, directory, subfolders, list] {
+        QEventLoopLocker keepRunning;
+        const QStringList items = playlist::folder(directory, subfolders);
+        QMetaObject::invokeMethod(qApp, [self, directory, subfolders, list, items] {
+            if (!self)
+                return;
+            if (self->m_relist == list)
+                self->setListing(false);
+            if (self->m_listGeneration != list)
+                return;
+            if (items.isEmpty()) {
+                // A folder of nothing but folders has nothing of its own to
+                // go back to, so its subfolders stay.
+                if (!subfolders)
+                    emit self->notice(tr("%1 has only folders in it.").arg(QDir(directory).dirName()));
+                return;
+            }
+            // The file shown stays, now among more or fewer; one in a
+            // subfolder left out gives way to the folder's grid.
+            const QString shown = self->m_source.isLocalFile() ? self->m_source.toLocalFile() : QString();
+            const int at = int(items.indexOf(shown));
+            if (at < 0) {
+                self->openItems(items, true, directory, subfolders);
+                return;
+            }
+            self->m_root = subfolders ? playlist::root(directory) : QString();
+            self->m_playlist = items;
+            self->m_index = at;
+            self->setFolder(directory, subfolders);
+            emit self->playlistChanged();
+            emit self->metadataChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::setFolder(const QString &directory, bool subfolders) {
+    if (m_folder == directory && m_subfolders == subfolders)
+        return;
+    m_folder = directory;
+    m_subfolders = subfolders;
+    emit folderChanged();
+}
+
+void Backend::setListing(bool listing) {
+    if (m_listing == listing)
+        return;
+    m_listing = listing;
+    emit listingChanged();
 }
 
 void Backend::openUrls(const QList<QUrl> &urls) {
@@ -509,6 +607,10 @@ void Backend::openUrls(const QList<QUrl> &urls) {
 
 void Backend::openDialog() {
     m_picker->openMedia();
+}
+
+void Backend::openFolderDialog() {
+    m_picker->openDirectory();
 }
 
 // What the last file left behind, cleared before the next one, whatever it
@@ -711,6 +813,8 @@ void Backend::clear() {
     m_source = QUrl();
     m_playlist.clear();
     m_index = -1;
+    m_root.clear();
+    setFolder({}, false);
     emitFileChanged();
 }
 
