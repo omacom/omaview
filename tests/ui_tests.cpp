@@ -278,6 +278,10 @@ private slots:
         w->backend->seek(1000);
         QTest::keyClick(w->window, Qt::Key_Right);
         QCOMPARE(w->backend->position(), qint64(6000));
+        QTest::keyClick(w->window, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(w->backend->position(), w->backend->duration());
+        QTest::keyClick(w->window, Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(w->backend->position(), qint64(0));
         QTest::keyClick(w->window, Qt::Key_3);
         QVERIFY(qAbs(w->backend->position() - w->backend->duration() * 3 / 10) < 100);
         QCOMPARE(w->backend->chapterTitle(), QString("Leaving the city"));

@@ -57,7 +57,7 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | Key | Action |
 |---|---|
 | `Space` | Play or pause |
-| `←` `→` / `Shift+←` `→` | Back or forward 5 seconds / 1 second |
+| `←` `→` / `Shift+←` `→` / `Ctrl+←` `→` | Back or forward 5 seconds / 1 second / 1 minute |
 | `0`–`9` / `Home` | Jump to that tenth of the way / back to the start |
 | `,` `.` | Step one frame back or forward |
 | `PgUp` `PgDn` | Previous or next chapter |
