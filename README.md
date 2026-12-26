@@ -87,6 +87,32 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 | `?` | Every shortcut |
 | `Q` | Quit |
 
+### Customize controls
+
+Create `~/.config/omaview/bindings.json` (or `$XDG_CONFIG_HOME/omaview/bindings.json`) and restart Omaview. This example adds Vim movement alongside the arrows, uses the wheel to browse pictures, and assigns the mouse's back and forward buttons to file navigation.
+
+```json
+{
+  "keys": {
+    "left": ["Left", "H"],
+    "down": ["Down", "J"],
+    "up": ["Up", "K"],
+    "right": ["Right", "L"]
+  },
+  "mouse": {
+    "pictureWheel": "files",
+    "backClick": "previousFile",
+    "forwardClick": "nextFile"
+  }
+}
+```
+
+The movement keys step between fitted pictures horizontally, pan zoomed pictures, move the selection in the folder grid, and seek horizontally or adjust volume vertically during playback.
+
+See [the default bindings](src/bindings.json) for the action names. Each `keys` entry replaces that action's list of shortcuts. Use a single key or a combination such as `Ctrl+J` per entry, and `[]` to unbind an action. Omitted entries keep their defaults. If two actions use the same shortcut, Omaview reports the conflict on stderr and uses the default keys. The shortcut overlay and button tooltips show the active keys.
+
+Media-surface clicks accept `none`, `playPause` (video or audio), `fullscreen`, `previousFile`, or `nextFile`. The two wheel settings accept `none`, `zoom` (pictures), `volume` (video or audio), or `files` (scroll up for the previous file and down for the next). Grid scrolling and controls such as the timeline keep their usual behavior.
+
 ## What it remembers
 
 Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, and the subtitle and audio languages you last picked. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.

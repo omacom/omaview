@@ -12,6 +12,7 @@ Item {
     signal showGrid()
     property bool fullscreen: false
     property Item picture
+    required property var keys
     // Narrow windows keep what matters most: play, the time, fullscreen.
     // Everything medium adds needs about 670px, and roomy's volume and
     // audio track another 180, with room to spare for a wider font.
@@ -59,7 +60,7 @@ Item {
             subtle: true
             icon: "copy"
             label: backend.isPicture ? qsTr("Copy picture") : qsTr("Copy frame")
-            shortcut: "Ctrl+C"
+            shortcut: overlay.keys.copy[0] ?? ""
             onClicked: backend.copy()
         }
         ControlButton {
@@ -67,7 +68,7 @@ Item {
             subtle: true
             icon: backend.isPicture ? "edit" : "scissors"
             label: qsTr("Edit")
-            shortcut: "E"
+            shortcut: overlay.keys.edit[0] ?? ""
             onClicked: backend.edit()
         }
         ControlButton {
@@ -75,7 +76,7 @@ Item {
             subtle: true
             icon: "help"
             label: qsTr("Show or hide the shortcuts")
-            shortcut: "?"
+            shortcut: overlay.keys.help[0] ?? ""
             onClicked: overlay.showKeys()
         }
     }
@@ -146,7 +147,7 @@ Item {
                 visible: backend.playlistCount > 1
                 icon: "grid"
                 label: qsTr("Every file in the folder")
-                shortcut: "Ctrl+M"
+                shortcut: overlay.keys.grid[0] ?? ""
                 onClicked: overlay.showGrid()
             }
             ControlButton {
@@ -258,7 +259,7 @@ Item {
                 visible: backend.playlistCount > 1
                 icon: "grid"
                 label: qsTr("Every file in the folder")
-                shortcut: "Ctrl+M"
+                shortcut: overlay.keys.grid[0] ?? ""
                 onClicked: overlay.showGrid()
             }
             ControlButton {
