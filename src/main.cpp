@@ -32,8 +32,11 @@ int main(int argc, char *argv[]) {
     const QByteArray first = argc > 1 ? QByteArray(argv[1]) : QByteArray();
     const bool command = isCliCommand(QString::fromLocal8Bit(first));
     const bool help = first == "--help" || first == "-h";
-    if (command || help)
+    if (command || help) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
+        // The GTK platform theme opens a display even with the offscreen platform.
+        qunsetenv("QT_QPA_PLATFORMTHEME");
+    }
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("omaview");
