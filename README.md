@@ -8,7 +8,7 @@ Ctrl+M, or opening a folder, shows everything in it as a grid. Pictures fill in 
 
 ![The folder as a grid, a film previewing in its tile](screenshots/grid.jpg)
 
-Videos and songs get a timeline with preview frames and chapter ticks, subtitles and audio tracks by language, speed, loop (R), and a volume that goes on to 150% for quiet recordings. Where you stopped in anything long is remembered.
+Videos and songs get a timeline with preview frames and chapter ticks, subtitles and audio tracks by language, speed, loop (R), an A-B loop (L) for one part, and a volume that goes on to 150% for quiet recordings. Where you stopped in anything long is remembered.
 
 ![A film with its controls and subtitles](screenshots/overlay.jpg)
 
@@ -64,6 +64,7 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `[` `]` / `Backspace` | Slower or faster / normal speed |
 | `↑` `↓` / `M` | Louder or quieter, up to 150% / mute |
 | `R` | Loop, or stop looping |
+| `L` | Loop between A and B |
 | `C` / `A` | Next subtitles, or off / next audio track |
 | `Enter` | At the end of a file, play the next one |
 | `Ctrl+S` | Save the frame as a PNG |

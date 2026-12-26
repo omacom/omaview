@@ -381,6 +381,35 @@ void Backend::ensurePlayer() {
     connect(m_player, &QMediaPlayer::positionChanged, this, [this](qint64 ms) {
         if (m_ended && m_player->mediaStatus() == QMediaPlayer::EndOfMedia)
             return;
+        if (abLoopActive()) {
+            if (m_abLoopSeek == AbLoopSeek::Wrap) {
+                // Positions from before the jump back to A still arrive for
+                // a moment; they would jump again and flicker the scrubber.
+                if (ms < m_loopEnd)
+                    m_abLoopSeek = AbLoopSeek::None;
+                else if (m_abLoopSeekTimer.elapsed() < 500)
+                    return;
+                else
+                    m_abLoopSeek = AbLoopSeek::None;
+            } else if (m_abLoopSeek == AbLoopSeek::Bypass) {
+                // Positions from before a seek past B would clear the bypass
+                // and pull playback back to A once the seek lands.
+                if (ms >= m_loopEnd)
+                    m_abLoopSeek = AbLoopSeek::None;
+                else if (m_abLoopSeekTimer.elapsed() < 500)
+                    return;
+                else
+                    m_abLoopSeek = AbLoopSeek::None;
+            }
+            if (m_abLoopBypassed && ms < m_loopEnd) {
+                m_abLoopBypassed = false;
+                syncPlayerLoops();
+            }
+            if (!m_abLoopBypassed && playing() && ms >= m_loopEnd) {
+                wrapAbLoop();
+                return;
+            }
+        }
         m_position = ms;
         emit positionChanged();
         updateSubtitleText();
@@ -530,6 +559,10 @@ void Backend::resetFile() {
     m_position = 0;
     m_ended = false;
     m_loaded = false;
+    m_loopStart = -1;
+    m_loopEnd = -1;
+    m_abLoopSeek = AbLoopSeek::None;
+    m_abLoopBypassed = false;
     // hasVideo stays as the player has it: Qt says only when it changes, so a
     // second video after a first would never say so again. onStatus() syncs
     // it once the new file has loaded.
@@ -625,7 +658,7 @@ void Backend::load(int index) {
     if (m_player->source() == m_source)
         m_player->setSource(QUrl());
     m_player->setSource(m_source);
-    m_player->setLoops(m_looping ? QMediaPlayer::Infinite : QMediaPlayer::Once);
+    syncPlayerLoops();
     m_player->setPlaybackRate(m_rate);
     emitFileChanged();
     // A folder opens on its grid, so its first video waits, paused, until
@@ -733,6 +766,7 @@ void Backend::emitFileChanged() {
     emit previewsChanged();
     emit pictureChanged();
     emit rotationChanged();
+    emit abLoopChanged();
 }
 
 void Backend::setError(Problem problem) {
@@ -791,6 +825,12 @@ void Backend::onStatus() {
                 m_previewTimer.start();
         }
     } else if (status == QMediaPlayer::EndOfMedia) {
+        // B at the very end: the file ends before a position past B arrives.
+        if (abLoopActive() && !m_abLoopBypassed) {
+            wrapAbLoop();
+            m_player->play();
+            return;
+        }
         m_ended = true;
         m_position = m_duration;
         emit positionChanged();
@@ -1261,7 +1301,17 @@ void Backend::play() {
     if (m_ended) {
         m_ended = false;
         emit statusChanged();
-        m_player->setPosition(0);
+        const qint64 target = abLoopActive() && !m_abLoopBypassed ? m_loopStart : 0;
+        if (abLoopActive()) {
+            if (m_abLoopBypassed) {
+                m_abLoopBypassed = false;
+                syncPlayerLoops();
+            }
+            // The stale end-of-file position must not wrap again.
+            m_abLoopSeek = AbLoopSeek::Wrap;
+            m_abLoopSeekTimer.start();
+        }
+        m_player->setPosition(target);
     }
     m_player->play();
 }
@@ -1289,6 +1339,22 @@ void Backend::setPosition(qint64 ms) {
     if (m_ended && ms < m_duration) {
         m_ended = false;
         emit statusChanged();
+    }
+    // A seek past B plays on from there; one back before B loops again.
+    const bool bypassed = abLoopActive() && ms >= m_loopEnd;
+    if (bypassed) {
+        m_abLoopSeek = AbLoopSeek::Bypass;
+        m_abLoopSeekTimer.start();
+    } else if (abLoopActive() && (m_abLoopBypassed || m_abLoopSeek != AbLoopSeek::None || m_position >= m_loopEnd)) {
+        // Stale positions from past B would wrap straight to A.
+        m_abLoopSeek = AbLoopSeek::Wrap;
+        m_abLoopSeekTimer.start();
+    } else {
+        m_abLoopSeek = AbLoopSeek::None;
+    }
+    if (bypassed != m_abLoopBypassed) {
+        m_abLoopBypassed = bypassed;
+        syncPlayerLoops();
     }
     m_player->setPosition(ms);
     m_position = ms;
@@ -1366,9 +1432,76 @@ void Backend::changeVolume(double delta) {
 
 void Backend::toggleLoop() {
     m_looping = !m_looping;
-    if (m_player)
-        m_player->setLoops(m_looping ? QMediaPlayer::Infinite : QMediaPlayer::Once);
+    syncPlayerLoops();
     emit loopingChanged();
+}
+
+// The A-B loop wraps on its own, so the player plays the file once under it;
+// the whole-file loop comes back as it clears.
+void Backend::syncPlayerLoops() {
+    if (m_player)
+        m_player->setLoops(!m_looping || (abLoopActive() && !m_abLoopBypassed) ? QMediaPlayer::Once
+                                                                                : QMediaPlayer::Infinite);
+}
+
+// Back to A, quietly: no seeked(), so the corner display doesn't flash on
+// every pass, as with the whole-file loop.
+void Backend::wrapAbLoop() {
+    m_abLoopSeek = AbLoopSeek::Wrap;
+    m_abLoopSeekTimer.start();
+    if (m_ended) {
+        m_ended = false;
+        emit statusChanged();
+    }
+    m_player->setPosition(m_loopStart);
+    m_position = m_loopStart;
+    emit positionChanged();
+    updateSubtitleText();
+    updateChapter();
+}
+
+void Backend::cycleAbLoop() {
+    if (!m_player || m_picture || !hasMedia() || !m_seekable || m_duration <= 0)
+        return;
+    const qint64 pos = std::clamp<qint64>(m_position, 0, m_duration);
+    if (m_loopStart < 0) {
+        m_loopStart = pos;
+        m_loopEnd = -1;
+        m_abLoopSeek = AbLoopSeek::None;
+        m_abLoopBypassed = false;
+        emit abLoopChanged();
+        emit notice(tr("Loop A: %1").arg(clock(m_loopStart)));
+        return;
+    }
+    // B where A is would loop nothing, so it clears instead.
+    if (m_loopEnd >= 0 || pos == m_loopStart) {
+        clearAbLoop();
+        emit notice(tr("A-B loop cleared"));
+        return;
+    }
+    if (pos < m_loopStart) {
+        m_loopEnd = m_loopStart;
+        m_loopStart = pos;
+    } else {
+        m_loopEnd = pos;
+    }
+    m_abLoopBypassed = false;
+    syncPlayerLoops();
+    emit abLoopChanged();
+    emit notice(tr("Loop %1 – %2").arg(clock(m_loopStart), clock(m_loopEnd)));
+    if (pos >= m_loopEnd)
+        wrapAbLoop();
+}
+
+void Backend::clearAbLoop() {
+    if (m_loopStart < 0 && m_loopEnd < 0)
+        return;
+    m_loopStart = -1;
+    m_loopEnd = -1;
+    m_abLoopSeek = AbLoopSeek::None;
+    m_abLoopBypassed = false;
+    syncPlayerLoops();
+    emit abLoopChanged();
 }
 
 void Backend::toggleMute() {

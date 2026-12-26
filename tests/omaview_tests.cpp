@@ -841,6 +841,132 @@ private slots:
         backend.close();
     }
 
+    // L sets A, then B, then clears; the part between plays over and over.
+    void abLoopRepeatsThePartBetween() {
+        QTemporaryDir state;
+        // Four seconds of tone, for a song with no picture.
+        QVERIFY(ffmpeg(state.path(), {"-f", "lavfi", "-i", "sine=duration=4", "-c:a", "flac", "song.flac"}));
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        QStringList notices;
+        connect(&backend, &Backend::notice, this, [&](const QString &text) { notices << text; });
+        // Counts each jump back while it plays, and the furthest it got.
+        int wraps = 0;
+        qint64 last = 0, furthest = 0;
+        connect(&backend, &Backend::positionChanged, this, [&] {
+            if (backend.position() < last - 400)
+                ++wraps;
+            last = backend.position();
+            furthest = std::max(furthest, last);
+        });
+        const auto loopsWithin = [&](qint64 start, qint64 end) {
+            wraps = 0;
+            furthest = 0;
+            return QTest::qWaitFor([&] { return wraps >= 2; }, 10000) && furthest < end && backend.position() >= start - 100 && backend.playing() && !backend.ended();
+        };
+
+        backend.open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.seekable() && backend.duration() > 0 && backend.playing(), 10000);
+        QSignalSpy seeked(&backend, &Backend::seeked);
+        backend.pause();
+        backend.seek(2000);
+        backend.cycleAbLoop();
+        QCOMPARE(backend.loopStart(), qint64(2000));
+        QCOMPARE(backend.loopEnd(), qint64(-1));
+        QVERIFY(!backend.abLoopActive());
+        // B goes back to A at once.
+        backend.seek(3000);
+        backend.cycleAbLoop();
+        QCOMPARE(backend.loopEnd(), qint64(3000));
+        QVERIFY(backend.abLoopActive());
+        QCOMPARE(backend.position(), qint64(2000));
+        QCOMPARE(notices, (QStringList{"Loop A: 00:02", "Loop 00:02 – 00:03"}));
+        seeked.clear();
+        backend.play();
+        QVERIFY(loopsWithin(2000, 3000));
+        // Wrapping is quiet, as the whole-file loop is.
+        QCOMPARE(seeked.size(), 0);
+
+        // A seek past B plays on there; one before A comes back into the loop.
+        backend.seek(6000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.position() > 6500, 5000);
+        QVERIFY(backend.abLoopActive());
+        backend.seek(1000);
+        // It plays on from there, below A, rather than snapping to A.
+        qint64 beforeA = 0;
+        QVERIFY(QTest::qWaitFor([&] {
+            beforeA = std::max(beforeA, backend.position());
+            return backend.position() > 1200 || beforeA >= 1950;
+        }, 5000));
+        QVERIFY(beforeA < 1950);
+        QVERIFY(loopsWithin(2000, 3000));
+
+        // The third press clears it.
+        backend.cycleAbLoop();
+        QVERIFY(!backend.abLoopActive());
+        QCOMPARE(backend.loopStart(), qint64(-1));
+        QCOMPARE(notices.last(), QString("A-B loop cleared"));
+
+        // B before A swaps them; B on A clears.
+        backend.pause();
+        backend.seek(5000);
+        backend.cycleAbLoop();
+        backend.seek(4000);
+        backend.cycleAbLoop();
+        QCOMPARE(backend.loopStart(), qint64(4000));
+        QCOMPARE(backend.loopEnd(), qint64(5000));
+        backend.cycleAbLoop();
+        backend.cycleAbLoop();
+        QCOMPARE(backend.loopStart(), qint64(4000));
+        backend.cycleAbLoop();
+        QCOMPARE(backend.loopStart(), qint64(-1));
+        QCOMPARE(notices.last(), QString("A-B loop cleared"));
+
+        // With R on, A-B wins, B at the very end included; cleared, R loops
+        // the whole file again.
+        backend.toggleLoop();
+        backend.seek(8500);
+        backend.cycleAbLoop();
+        backend.seek(backend.duration());
+        backend.cycleAbLoop();
+        QCOMPARE(backend.loopEnd(), backend.duration());
+        backend.play();
+        QVERIFY(loopsWithin(8500, backend.duration() + 1));
+        backend.cycleAbLoop();
+        QVERIFY(backend.looping());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.position() < 8000 && backend.playing(), 10000);
+        backend.toggleLoop();
+
+        // A new file starts with none.
+        backend.pause();
+        backend.cycleAbLoop();
+        QVERIFY(backend.loopStart() >= 0);
+        backend.open({m_clip});
+        QCOMPARE(backend.loopStart(), qint64(-1));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+
+        // A song loops as a video does.
+        backend.open({state.filePath("song.flac")});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.seekable() && backend.duration() > 0 && backend.playing(), 10000);
+        backend.seek(1000);
+        backend.cycleAbLoop();
+        backend.seek(2000);
+        backend.cycleAbLoop();
+        QVERIFY(backend.abLoopActive());
+        QVERIFY(loopsWithin(1000, 2000));
+        backend.close();
+
+        // A picture has nothing to loop.
+        Backend pictures(options);
+        pictures.open({m_picture});
+        QTRY_VERIFY(pictures.isPicture());
+        pictures.cycleAbLoop();
+        QCOMPARE(pictures.loopStart(), qint64(-1));
+    }
+
     void mprisAnswersOnItsOwnName() {
         // A private bus, so the test player never shows in the desktop's bar.
         QProcess daemon;

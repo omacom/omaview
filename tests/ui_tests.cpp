@@ -355,6 +355,73 @@ private slots:
         close(w);
     }
 
+    // L marks A, then B, then clears, with the loop drawn on the timeline.
+    void lLoopsBetweenAAndB() {
+        auto w = open(m_dir.filePath("abloop"));
+        QVERIFY(w->window);
+        w->window->resize(960, 540);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing() && w->backend->seekable() && w->backend->duration() > 0, 10000);
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        QTRY_VERIFY(overlay->property("item").value<QQuickItem *>());
+        auto *controls = overlay->property("item").value<QQuickItem *>();
+        auto *button = findItem(controls, "abLoopButton");
+        auto *startMarker = findItem(controls, "abLoopStartMarker");
+        auto *endMarker = findItem(controls, "abLoopEndMarker");
+        auto *range = findItem(controls, "abLoopRange");
+        auto *message = find<QQuickItem>(w.get(), "levelMessage");
+        QVERIFY(button && startMarker && endMarker && range && message);
+        QVERIFY(!button->isVisible() && !startMarker->isVisible());
+
+        w->backend->pause();
+        w->backend->seek(2000);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QCOMPARE(message->property("text").toString(), QString("Loop A: 00:02"));
+        QVERIFY(button->isVisible() && startMarker->isVisible());
+        QVERIFY(!endMarker->isVisible() && !range->isVisible());
+        QCOMPARE(button->property("text").toString(), QString("A…"));
+        w->backend->seek(3000);
+        QTest::keyClick(w->window, Qt::Key_L);
+        QCOMPARE(message->property("text").toString(), QString("Loop 00:02 – 00:03"));
+        QVERIFY(endMarker->isVisible() && range->isVisible());
+        QCOMPARE(button->property("text").toString(), QString("A–B"));
+        QVERIFY(button->property("checked").toBool());
+
+        // It plays the part between, over and over.
+        int wraps = 0;
+        qint64 last = 0, furthest = 0;
+        auto counting = connect(w->backend.get(), &Backend::positionChanged, this, [&] {
+            if (w->backend->position() < last - 400)
+                ++wraps;
+            last = w->backend->position();
+            furthest = std::max(furthest, last);
+        });
+        QTest::keyClick(w->window, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(wraps >= 2, 10000);
+        disconnect(counting);
+        QVERIFY(furthest < 3000);
+
+        // The thin line shows it too.
+        w->window->setProperty("overlayShown", false);
+        auto *line = find<QQuickItem>(w.get(), "progressLine");
+        QTRY_VERIFY(findItem(line, "abLoopRange")->isVisible());
+        QVERIFY(findItem(line, "abLoopEndMarker")->isVisible());
+        QTest::keyClick(w->window, Qt::Key_L);
+        QCOMPARE(message->property("text").toString(), QString("A-B loop cleared"));
+        QVERIFY(!findItem(line, "abLoopStartMarker")->isVisible());
+        QVERIFY(!findItem(line, "abLoopRange")->isVisible());
+
+        bool listed = false;
+        for (const QVariant &row : w->window->property("shortcutList").toList())
+            listed |= row.toMap().value("keys") == "L" && row.toMap().value("action") == "Loop between A and B";
+        QVERIFY(listed);
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void endOffersTheNextFile() {
         auto w = open(m_dir.filePath("end"));
         QVERIFY(w->window);
