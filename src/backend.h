@@ -24,6 +24,7 @@
 #include "positions.h"
 #include "probe.h"
 #include "subtitles.h"
+#include "taken.h"
 
 class FilePicker;
 class QAudioOutput;
@@ -91,6 +92,7 @@ class Backend : public QObject {
 public:
     struct Options {
         QString positionsPath;        // tests pass a temp file
+        QString takenCachePath;       // tests pass a temp file for EXIF date cache
         bool audio = true;            // tests play without an audio device
         FilePicker *picker = nullptr; // tests answer the dialogs; null is the portal
         bool previews = true;
@@ -189,6 +191,9 @@ public:
     Q_INVOKABLE QString kindOf(const QString &path) const;
     // When the file last changed, for the grid's tiles.
     Q_INVOKABLE QString fileStamp(const QString &path) const;
+    // "November 2024" for the grid's timeline header: EXIF when taken for
+    // pictures, otherwise when the file last changed.
+    Q_INVOKABLE QString monthYearOf(const QString &path);
     Q_INVOKABLE void jumpChapter(int direction);
     Q_INVOKABLE QString chapterAt(qint64 ms) const;
     // The picture, turned as it shows, or the video's frame on screen.
@@ -311,6 +316,7 @@ private:
     std::unique_ptr<FilePicker> m_ownPicker;
     FilePicker *m_picker = nullptr;
     Positions m_positions;
+    TakenDates m_taken;
     QString m_language = "en";
 
     QMediaPlayer *m_player = nullptr;
