@@ -963,18 +963,26 @@ void Backend::applySubtitle(int index, bool remember) {
     m_subtitleChoice = index >= 0 && index < m_subtitleChoices.size() ? index : -1;
     m_cues.clear();
     m_embeddedText.clear();
+    auto setQtTrack = [this](int track) {
+        if (m_player->activeSubtitleTrack() != track)
+            m_player->setActiveSubtitleTrack(track);
+    };
     if (m_subtitleChoice < 0) {
-        m_player->setActiveSubtitleTrack(-1);
+        setQtTrack(-1);
         if (remember)
             setPreference("subtitleLanguage", "off");
     } else {
         const SubtitleChoice &choice = m_subtitleChoices.at(m_subtitleChoice);
-        // An embedded track shows through Qt at once, which only shows a cue
-        // when playback reaches its start; its cues are read out in the
-        // background too, and once they are in, the window draws them itself,
-        // so a seek into the middle of a line shows the line.
-        m_player->setActiveSubtitleTrack(choice.embedded);
-        loadCues(m_subtitleChoice);
+        // Embedded text tracks are read out with ffmpeg and drawn by the
+        // window rather than activated on Qt's player, since toggling Qt's
+        // subtitle stream during playback can stall its FFmpeg backend; Qt's
+        // track is only used as a fallback if extraction fails.
+        if (choice.embedded >= 0 && (choice.cuesFailed || !m_source.isLocalFile())) {
+            setQtTrack(choice.embedded);
+        } else {
+            setQtTrack(-1);
+            loadCues(m_subtitleChoice);
+        }
         if (remember && !choice.language.isEmpty())
             setPreference("subtitleLanguage", choice.language);
     }
@@ -986,8 +994,6 @@ void Backend::loadCues(int index) {
     SubtitleChoice &choice = m_subtitleChoices[index];
     if (choice.cuesLoaded) {
         m_cues = choice.cues;
-        if (choice.embedded >= 0)
-            m_player->setActiveSubtitleTrack(-1);
         return;
     }
     if (choice.cuesLoading)
@@ -1006,21 +1012,25 @@ void Backend::loadCues(int index) {
         QEventLoopLocker keepRunning;
         QString error;
         const QList<subtitles::Cue> cues = subtitles::load(path, stream, &error, cancelled.get());
-        QMetaObject::invokeMethod(qApp, [self, cues, error, generation, index, embedded] {
-            if (!self || self->m_generation != generation || index >= self->m_subtitleChoices.size())
+        QMetaObject::invokeMethod(qApp, [self, cues, error, generation, index, embedded, cancelled] {
+            if (!self || (cancelled && *cancelled) || self->m_generation != generation
+                || index >= self->m_subtitleChoices.size())
                 return;
             SubtitleChoice &choice = self->m_subtitleChoices[index];
             choice.cuesLoading = false;
-            // An embedded track whose cues couldn't be read stays with Qt.
-            if (embedded && cues.isEmpty())
+            // An embedded track whose cues couldn't be read falls back to Qt.
+            if (embedded && cues.isEmpty() && !error.isEmpty()) {
+                choice.cuesFailed = true;
+                if (self->m_subtitleChoice == index && self->m_player
+                    && self->m_player->activeSubtitleTrack() != choice.embedded)
+                    self->m_player->setActiveSubtitleTrack(choice.embedded);
                 return;
+            }
             choice.cues = cues;
             choice.cuesLoaded = true;
             if (self->m_subtitleChoice != index)
                 return;
             self->m_cues = cues;
-            if (embedded)
-                self->m_player->setActiveSubtitleTrack(-1);
             if (cues.isEmpty() && !error.isEmpty())
                 emit self->notice(error);
             self->updateSubtitleText();
