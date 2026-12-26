@@ -15,8 +15,15 @@ Item {
     // Narrow windows keep what matters most: play, the time, fullscreen.
     // Everything medium adds needs about 670px, and roomy's volume and
     // audio track another 180, with room to spare for a wider font.
+    // Compact tightens margins and clock spacing below 480px so a 405px
+    // high-scale audio window still fits its playlist buttons; below 400px
+    // (down to minimumWidth 320) playlist buttons step aside too.
     readonly property bool roomy: width >= 900
     readonly property bool medium: width >= 720
+    readonly property bool compact: width < 480
+    readonly property bool showPlaylist: backend.playlistCount > 1 && width >= 400
+    readonly property real topInset: controlsTop.y + controlsTop.height
+    readonly property real bottomInset: height - controlsBottom.y
 
     Rectangle {
         anchors.left: parent.left
@@ -40,11 +47,13 @@ Item {
     }
 
     RowLayout {
+        id: controlsTop
+        objectName: "controlsTop"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 22
-        spacing: 12
+        anchors.margins: overlay.compact ? 14 : 22
+        spacing: overlay.compact ? 8 : 12
         Text {
             text: backend.title
             color: "white"
@@ -81,11 +90,13 @@ Item {
     }
 
     ColumnLayout {
+        id: controlsBottom
+        objectName: "controlsBottom"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 22
-        spacing: 12
+        anchors.margins: overlay.compact ? 14 : 22
+        spacing: overlay.compact ? 8 : 12
 
         Timeline {
             visible: !backend.isPicture
@@ -96,23 +107,23 @@ Item {
         RowLayout {
             visible: backend.isPicture
             Layout.fillWidth: true
-            spacing: 6
+            spacing: overlay.compact ? 4 : 6
             ControlButton {
-                visible: backend.playlistCount > 1
+                visible: overlay.showPlaylist
                 icon: "prev"
                 onClicked: backend.previous()
             }
             Text {
-                visible: backend.playlistCount > 1
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
+                visible: overlay.showPlaylist
+                Layout.leftMargin: overlay.compact ? 2 : 4
+                Layout.rightMargin: overlay.compact ? 2 : 4
                 text: qsTr("%1 of %2").arg((backend.playlistIndex + 1).toLocaleString(Qt.locale(), 'f', 0))
                                       .arg(backend.playlistCount.toLocaleString(Qt.locale(), 'f', 0))
                 color: "white"
                 font.pixelSize: 13
             }
             ControlButton {
-                visible: backend.playlistCount > 1
+                visible: overlay.showPlaylist
                 icon: "next"
                 onClicked: backend.next()
             }
@@ -143,7 +154,7 @@ Item {
             }
             ControlButton {
                 objectName: "gridButton"
-                visible: backend.playlistCount > 1
+                visible: overlay.showPlaylist
                 icon: "grid"
                 label: qsTr("Every file in the folder")
                 shortcut: "Ctrl+M"
@@ -156,11 +167,12 @@ Item {
         }
 
         RowLayout {
+            objectName: "transportRow"
             visible: !backend.isPicture
             Layout.fillWidth: true
-            spacing: 6
+            spacing: overlay.compact ? 4 : 6
             ControlButton {
-                visible: backend.playlistCount > 1
+                visible: overlay.showPlaylist
                 icon: "prev"
                 onClicked: backend.previous()
             }
@@ -170,7 +182,8 @@ Item {
                 onClicked: backend.togglePlay()
             }
             ControlButton {
-                visible: backend.playlistCount > 1
+                objectName: "nextButton"
+                visible: overlay.showPlaylist
                 icon: "next"
                 onClicked: backend.next()
             }
@@ -222,22 +235,23 @@ Item {
                 }
             }
             Text {
-                Layout.leftMargin: 10
-                text: backend.duration > 0 ? Format.clock(backend.position) + "  /  " + Format.clock(backend.duration)
-                                           : Format.clock(backend.position)
+                Layout.leftMargin: overlay.compact ? 4 : 10
+                text: backend.duration > 0
+                      ? Format.clock(backend.position) + (overlay.compact ? "/" : "  /  ") + Format.clock(backend.duration)
+                      : Format.clock(backend.position)
                 color: "white"
                 font.family: "monospace"
                 font.pixelSize: 13
             }
             Item { Layout.fillWidth: true }
             ControlButton {
-                visible: overlay.medium || backend.looping
+                visible: overlay.medium || (overlay.width >= 600 && backend.looping)
                 icon: "loop"
                 checked: backend.looping
                 onClicked: backend.toggleLoop()
             }
             ControlButton {
-                visible: overlay.medium || backend.rate !== 1
+                visible: overlay.medium || (overlay.width >= 600 && backend.rate !== 1)
                 text: backend.rate.toLocaleString(Qt.locale(), 'f', backend.rate * 4 % 4 === 0 ? 0 : 2) + "×"
                 onClicked: backend.changeRate(backend.rate >= 2 ? -(backend.rate - 1) : 0.25)
             }
@@ -255,7 +269,7 @@ Item {
             }
             ControlButton {
                 objectName: "gridButton"
-                visible: backend.playlistCount > 1
+                visible: overlay.showPlaylist
                 icon: "grid"
                 label: qsTr("Every file in the folder")
                 shortcut: "Ctrl+M"

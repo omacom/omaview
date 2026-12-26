@@ -470,6 +470,104 @@ private slots:
         close(w);
     }
 
+    void audioPlaylistControlsFitNarrowWindow() {
+        QTemporaryDir album;
+        QVERIFY(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=300x300:duration=1",
+                                             "-frames:v", "1", album.filePath("cover.png")}) == 0);
+        const QString first = album.filePath("01-low-tide.mp3");
+        const QString second = album.filePath("02-high-tide.mp3");
+        QVERIFY(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=4", "-i",
+                                             album.filePath("cover.png"), "-map", "0:a", "-map", "1:v", "-c:a",
+                                             "libmp3lame", "-c:v", "mjpeg", "-disposition:v", "attached_pic",
+                                             "-metadata", "title=Low Tide", "-metadata", "artist=The Pines", first}) == 0);
+        QVERIFY(QFile::copy(first, second));
+
+        auto w = open(m_dir.filePath("narrow-audio"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({first});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing(), 10000);
+        QTRY_COMPARE(w->backend->playlistCount(), 2);
+        QTRY_VERIFY(w->backend->coverArt().startsWith("data:image/jpeg;base64,"));
+
+        // 405x405 matches a 1920x1080 display at 1.6x scale (sizeSquare = 675 * 0.6).
+        w->window->resize(405, 405);
+        QTRY_COMPARE(w->window->size(), QSize(405, 405));
+        QTest::qWait(50);
+
+        auto *row = find<QQuickItem>(w.get(), "transportRow");
+        auto *songCard = find<QQuickItem>(w.get(), "songCard");
+        auto *topBar = find<QQuickItem>(w.get(), "controlsTop");
+        auto *bottomBar = find<QQuickItem>(w.get(), "controlsBottom");
+        QVERIFY(row && songCard && topBar && bottomBar);
+
+        auto verifyRowFits = [&](int expectedWidth) {
+            int visibleButtons = 0;
+            for (QQuickItem *child : row->childItems()) {
+                if (!child->isVisible() || child->width() <= 0)
+                    continue;
+                const QPointF left = child->mapToScene(QPointF(0, 0));
+                const QPointF right = child->mapToScene(QPointF(child->width(), 0));
+                QVERIFY2(left.x() >= 0.0 && right.x() <= expectedWidth + 0.5,
+                         qPrintable(QString("Control ran past %1px window: [%2, %3]")
+                                        .arg(expectedWidth)
+                                        .arg(left.x())
+                                        .arg(right.x())));
+                ++visibleButtons;
+            }
+            QVERIFY(visibleButtons >= 4);
+        };
+
+        // At 405px, playlist controls and fullscreen stay visible and inside
+        // the window, even if loop and playback rate are active.
+        auto *nextButton = row->findChild<QQuickItem *>("nextButton");
+        auto *gridButton = row->findChild<QQuickItem *>("gridButton");
+        QVERIFY(nextButton && gridButton);
+        QVERIFY(nextButton->isVisible() && gridButton->isVisible());
+        verifyRowFits(405);
+        w->backend->toggleLoop();
+        w->backend->changeRate(0.25);
+        QTest::qWait(50);
+        verifyRowFits(405);
+
+        // Song cover, title and artist stay clear of the top and bottom controls.
+        const qreal cardTop = songCard->mapToScene(QPointF(0, 0)).y();
+        const qreal cardBottom = songCard->mapToScene(QPointF(0, songCard->height())).y();
+        const qreal topEnd = topBar->mapToScene(QPointF(0, topBar->height())).y();
+        const qreal bottomStart = bottomBar->mapToScene(QPointF(0, 0)).y();
+        QVERIFY2(cardTop >= topEnd, qPrintable(QString("songCard top %1 < topBar %2").arg(cardTop).arg(topEnd)));
+        QVERIFY2(cardBottom <= bottomStart,
+                 qPrintable(QString("songCard bottom %1 > bottomBar %2").arg(cardBottom).arg(bottomStart)));
+
+        // At the default 520x520 audio window with loop and rate active,
+        // controls also stay within bounds.
+        w->window->resize(520, 520);
+        QTRY_COMPARE(w->window->size(), QSize(520, 520));
+        QTest::qWait(50);
+        QVERIFY(nextButton->isVisible() && gridButton->isVisible());
+        verifyRowFits(520);
+
+        // At minimumWidth x minimumHeight (320x200), secondary playlist
+        // buttons step aside and the cover hides so the title and artist
+        // still fit between the top and bottom controls.
+        w->window->resize(320, 200);
+        QTRY_COMPARE(w->window->size(), QSize(320, 200));
+        QTest::qWait(50);
+        QVERIFY(!nextButton->isVisible() && !gridButton->isVisible());
+        verifyRowFits(320);
+        const qreal minCardTop = songCard->mapToScene(QPointF(0, 0)).y();
+        const qreal minCardBottom = songCard->mapToScene(QPointF(0, songCard->height())).y();
+        const qreal minTopEnd = topBar->mapToScene(QPointF(0, topBar->height())).y();
+        const qreal minBottomStart = bottomBar->mapToScene(QPointF(0, 0)).y();
+        QVERIFY2(minCardTop >= minTopEnd,
+                 qPrintable(QString("320x200 songCard top %1 < topBar %2").arg(minCardTop).arg(minTopEnd)));
+        QVERIFY2(minCardBottom <= minBottomStart,
+                 qPrintable(QString("320x200 songCard bottom %1 > bottomBar %2").arg(minCardBottom).arg(minBottomStart)));
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void aLightThemeKeepsThePictureDark() {
         const QString state = m_dir.filePath("light");
         QVERIFY(QDir().mkpath(state + "/theme"));
