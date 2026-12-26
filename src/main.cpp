@@ -8,6 +8,9 @@
 #include <QtConcurrent>
 #include <cmath>
 #include <memory>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -30,6 +33,14 @@ int main(int argc, char *argv[]) {
     // QGuiApplication aborts without a display before it has seen its
     // arguments, so commands and --help decide that first.
     const QByteArray first = argc > 1 ? QByteArray(argv[1]) : QByteArray();
+#ifdef __GLIBC__
+    // A grid tile for a PNG is the whole picture decoded and then scaled, 32
+    // MB for a 4K one, on as many threads as there are cores. glibc raises
+    // its mmap threshold to the largest block freed, up to 32 MB, and from
+    // then on keeps such blocks in each thread's arena: 900 MB held for a
+    // screen of tiles that need 90. Held at 4 MB, they go back when freed.
+    mallopt(M_MMAP_THRESHOLD, 4 * 1024 * 1024);
+#endif
     const bool command = isCliCommand(QString::fromLocal8Bit(first));
     const bool help = first == "--help" || first == "-h";
     if (command || help)
