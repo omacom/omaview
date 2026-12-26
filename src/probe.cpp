@@ -86,6 +86,7 @@ Info parse(const QByteArray &json, const QString &path) {
         if (stream.language == "und")
             stream.language.clear();
         stream.title = tag(object, "title");
+        stream.colorTransfer = object.value("color_transfer").toString();
         stream.width = object.value("width").toInt();
         stream.height = object.value("height").toInt();
         for (const QJsonValue &data : object.value("side_data_list").toArray())

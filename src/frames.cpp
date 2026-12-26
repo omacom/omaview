@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "hdr.h"
 
 #include <QCache>
 #include <QCoreApplication>
@@ -37,11 +38,33 @@ QString seconds(double value) {
     return QString::number(std::max(0.0, value), 'f', 3);
 }
 
+// Probe once per set of thumbnails. An SDR stream can also be BT.2020.
+bool needsToneMap(const probe::Info &info) {
+    const auto *video = info.video();
+    return video && (video->colorTransfer == "arib-std-b67" || video->colorTransfer == "smpte2084");
+}
+
 // Runs ffmpeg and returns stdout, or empty with the reason in *error.
 QByteArray ffmpeg(const QStringList &arguments, int timeoutMs, QString *error, bool lowPriority = false,
-                  const std::atomic_bool *cancelled = nullptr) {
+                  const std::atomic_bool *cancelled = nullptr, bool toneMap = false) {
     if (cancelled && *cancelled)
         return {};
+    if (toneMap) {
+        QStringList filtered = arguments;
+        const int vf = filtered.indexOf("-vf");
+        const QString conversion = QString::fromLatin1(hdr::toSdr) + ",format=rgb24";
+        if (vf >= 0)
+            filtered[vf + 1] += "," + conversion;
+        else {
+            const int output = filtered.indexOf("-f");
+            filtered.insert(output, "-vf");
+            filtered.insert(output + 1, conversion);
+        }
+        const QByteArray result = ffmpeg(filtered, timeoutMs, nullptr, lowPriority, cancelled);
+        if (!result.isEmpty() || (cancelled && *cancelled))
+            return result;
+        // An external ffmpeg without zscale can still provide the original frame.
+    }
     const QString tool = probe::toolPath("ffmpeg");
     if (tool.isEmpty()) {
         if (error)
@@ -103,7 +126,7 @@ QImage extract(const QString &path, double at, QString *error) {
     // -ss before -i seeks the input, which ffmpeg makes exact when decoding.
     const QByteArray png = ffmpeg({"-ss", seconds(at), "-i", path, "-map", "0:V:0", "-frames:v", "1",
                                    "-f", "image2pipe", "-c:v", "png", "-"},
-                                  60000, error);
+                                  60000, error, false, nullptr, needsToneMap(probe::run(path, 5000)));
     if (png.isEmpty()) {
         if (error && error->isEmpty())
             *error = Texts::tr("There is no frame at that time.");
@@ -186,14 +209,14 @@ QString previewCacheDirectory() {
 
 QString previewCachePath(const QString &videoPath) {
     const QString key = Positions::key(videoPath);
-    return key.isEmpty() ? QString() : previewCacheDirectory() + "/" + key + ".jpg";
+    return key.isEmpty() ? QString() : previewCacheDirectory() + "/v2-" + key + ".jpg";
 }
 
 namespace {
 
 QString cachePath(const QString &path, const char *kind) {
     const QString key = Positions::key(path);
-    return key.isEmpty() ? QString() : previewCacheDirectory() + "/" + key + kind;
+    return key.isEmpty() ? QString() : previewCacheDirectory() + "/v2-" + key + kind;
 }
 
 // One lock per cache file, so asking for one that is being made waits for it
@@ -294,11 +317,12 @@ QImage poster(const QString &path, const std::atomic_bool *cancelled) {
     QImage image = readCached(cache);
     if (!image.isNull())
         return image;
+    const bool toneMap = needsToneMap(probe::run(path, 5000, cancelled));
     // A clip shorter than the first try has its first frame.
     for (const QString &at : {QStringLiteral("3"), QStringLiteral("0")}) {
         const QByteArray png = ffmpeg({"-ss", at, "-i", path, "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=640:-2",
                                        "-f", "image2pipe", "-c:v", "png", "-"},
-                                      20000, nullptr, true, cancelled);
+                                      20000, nullptr, true, cancelled, toneMap);
         image = QImage::fromData(png, "PNG");
         if (!image.isNull() || (cancelled && *cancelled))
             break;
@@ -335,7 +359,9 @@ QImage makeFilmstrip(const QString &path, const std::atomic_bool *cancelled) {
     }
     QImage strip = readCached(cache);
     if (strip.isNull()) {
-        const double duration = probe::run(path, 5000, cancelled).duration;
+        const auto info = probe::run(path, 5000, cancelled);
+        const bool toneMap = needsToneMap(info);
+        const double duration = info.duration;
         if (duration <= 0) {
             if (!(cancelled && *cancelled))
                 markFailed(cache);
@@ -354,7 +380,7 @@ QImage makeFilmstrip(const QString &path, const std::atomic_bool *cancelled) {
             arguments << "-ss" << seconds(duration * (i + 0.5) / filmstripFrames) << "-i" << path << "-map"
                       << "0:V:0" << "-frames:v" << "1" << "-vf" << "scale=320:-2" << "-f" << "image2pipe" << "-c:v"
                       << "png" << "-";
-            return QImage::fromData(ffmpeg(arguments, 20000, nullptr, true, cancelled), "PNG");
+            return QImage::fromData(ffmpeg(arguments, 20000, nullptr, true, cancelled, toneMap), "PNG");
         });
         if (cancelled && *cancelled)
             return {};
@@ -440,6 +466,7 @@ void Previews::start(const QString &path, double duration, QSize videoSize) {
         QEventLoopLocker keepRunning;
         const QString scale = QString("scale=%1:%2:force_original_aspect_ratio=decrease")
                                   .arg(layout.tileSize.width()).arg(layout.tileSize.height());
+        const bool toneMap = needsToneMap(probe::run(path, 5000, cancelled.get()));
         auto grab = [&](int i) -> QImage {
             if (*cancelled)
                 return {};
@@ -448,7 +475,7 @@ void Previews::start(const QString &path, double duration, QSize videoSize) {
             const QByteArray bytes = ffmpeg({"-skip_frame", "nokey", "-ss", seconds((i + 0.5) * layout.interval),
                                              "-i", path, "-map", "0:V:0", "-frames:v", "1", "-vf", scale,
                                              "-f", "image2pipe", "-c:v", "bmp", "-"},
-                                            20000, nullptr, true, cancelled.get());
+                                            20000, nullptr, true, cancelled.get(), toneMap);
             return QImage::fromData(bytes, "BMP");
         };
         // Try the first few tiles first so a file ffmpeg can't read stops

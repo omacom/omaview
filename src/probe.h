@@ -24,6 +24,7 @@ struct Stream {
     QString channelLayout;
     bool isDefault = false;
     bool attachedPicture = false;  // cover art, which ffprobe lists as video
+    QString colorTransfer;
 
     // Whether Qt's subtitle path, which handles text only, can show it.
     bool textSubtitle() const;

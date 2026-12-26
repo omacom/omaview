@@ -104,7 +104,7 @@ Omaview speaks the language picked under Omarchy's Setup > Language, follows the
 - Qt 6 with Multimedia: `qt6-base`, `qt6-declarative`, `qt6-multimedia` and `qt6-multimedia-ffmpeg`, `qt6-svg`, `qt6-wayland`
 - `qt6-imageformats` for WebP and TIFF, and `kimageformats` for HEIC, AVIF and JPEG XL
 - `cups` for printing (`lp`), optional
-- `ffmpeg`, for `ffprobe` and `ffmpeg`
+- `ffmpeg` with libavfilter, libavutil, zscale and tonemap for HDR playback and frame extraction
 - `wl-clipboard`, so a copied frame outlives Omaview
 - PipeWire with WirePlumber (`pw-dump`, `wpctl`) for volume above 100%, optional
 - `xdg-desktop-portal` and a backend, for the open and save dialogs

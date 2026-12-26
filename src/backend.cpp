@@ -22,6 +22,7 @@
 #include <cmath>
 
 #include "filepicker.h"
+#include "hdr.h"
 #include "playlist.h"
 #include "portalfilepicker.h"
 #include "texts.h"
@@ -109,7 +110,7 @@ Backend::Backend(const Options &options, QObject *parent)
             QEventLoopLocker keepRunning;
             // Converted here, not on the GUI thread: a 4K frame read back from
             // the GPU would stall the picture.
-            const QImage image = frame.toImage();
+            const QImage image = hdr::forSdr(frame).toImage();
             QString error = image.isNull() ? tr("Could not save this frame.") : QString();
             const bool saved = !image.isNull() && frames::savePng(image, path, &error);
             QMetaObject::invokeMethod(qApp, [self, saved, path, error] {
@@ -305,7 +306,7 @@ void Backend::ensurePlayer() {
     // Frames are handed on from the decoder's thread, as Qt's own player
     // hands them to a VideoOutput, so a busy GUI thread never makes the
     // picture stutter. The sink shares the window's GPU context (setRhi), so
-    // a frame decoded on the GPU stays there.
+    // only HDR frames destined for SDR need a readback.
     {
         QMutexLocker locker(&m_rhiLock);
         m_sink = sink;
@@ -313,31 +314,41 @@ void Backend::ensurePlayer() {
     }
     connect(
         m_sink, &QVideoSink::videoFrameChanged, this,
-        [this](const QVideoFrame &frame) {
+        [this](const QVideoFrame &decoded) {
             // The player clears the sink at the end of a file; the last frame
             // stays on screen instead, and a new file clears it in load().
-            if (!frame.isValid())
+            if (!decoded.isValid())
                 return;
+            QVideoFrame frame = decoded;
+            QMutexLocker frameLocker(&m_frameLock);
+            const auto generation = m_generation;
+            const int edge = m_sdrDisplayEdge;
+            if (edge >= 0 && hdr::needsConversion(decoded)) {
+                // A new file can open during the GPU readback. Don't put a
+                // frame from the old one back after load() has cleared it.
+                frameLocker.unlock();
+                frame = hdr::forSdr(decoded, edge);
+                frameLocker.relock();
+                if (generation != m_generation)
+                    return;
+            }
             QSize size;
             bool upright = false;
-            quint64 generation;
-            {
-                QMutexLocker locker(&m_frameLock);
-                generation = m_generation;
-                m_frame = frame;
-                if (frame.size() != m_frameSize) {
-                    size = m_frameSize = frame.size();
-                    // A phone's portrait clip is stored on its side, and turned
-                    // as it's shown: its size is the turned one. Qt gives the
-                    // turn on the frame, or in the file's metadata, which the
-                    // GUI thread reads as it takes the size.
-                    if (frame.rotation() == QtVideo::Rotation::Clockwise90
-                        || frame.rotation() == QtVideo::Rotation::Clockwise270)
-                        size.transpose();
-                    else
-                        upright = true;
-                }
+            m_frame = frame;
+            m_original = frame.size() == decoded.size() ? QVideoFrame() : decoded;
+            if (decoded.size() != m_frameSize) {
+                size = m_frameSize = decoded.size();
+                // A phone's portrait clip is stored on its side, and turned
+                // as it's shown: its size is the turned one. Qt gives the
+                // turn on the frame, or in the file's metadata, which the
+                // GUI thread reads as it takes the size.
+                if (frame.rotation() == QtVideo::Rotation::Clockwise90
+                    || frame.rotation() == QtVideo::Rotation::Clockwise270)
+                    size.transpose();
+                else
+                    upright = true;
             }
+            frameLocker.unlock();
             // Its own lock, never held with the frame's: the window's sink
             // may wait on the GUI thread, which takes the frame's lock to
             // read the frame on screen.
@@ -539,6 +550,7 @@ void Backend::resetFile() {
         QMutexLocker locker(&m_frameLock);
         ++m_generation;
         m_frame = QVideoFrame();
+        m_original = QVideoFrame();
         m_frameSize = QSize();
     }
     // KeepLastFrame ignores an empty frame, so the window clears it itself.
@@ -1453,14 +1465,14 @@ void Backend::copyFrame() {
     // The frame on screen now, latched before anything else can move it, and
     // converted in a worker: a 4K frame read back from the GPU would stall
     // the picture.
-    const QVideoFrame frame = currentFrame();
+    const QVideoFrame frame = exportFrame();
     if (!frame.isValid())
         return;
     const QString at = clock(m_position);
     QPointer<Backend> self(this);
     (void)QtConcurrent::run([self, frame, at]() mutable {
         QEventLoopLocker keepRunning;
-        const QImage image = frame.toImage();
+        const QImage image = hdr::forSdr(frame).toImage();
         if (image.isNull()) {
             QMetaObject::invokeMethod(qApp, [self] {
                 if (self)
@@ -1484,7 +1496,7 @@ void Backend::copyFrame() {
 }
 
 void Backend::saveFrame() {
-    const QVideoFrame frame = currentFrame();
+    const QVideoFrame frame = exportFrame();
     if (!frame.isValid())
         return;
     m_pendingFrame = frame;

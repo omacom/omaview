@@ -14,6 +14,8 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScreen>
+#include <rhi/qrhi.h>
 #include <QUrl>
 
 #include "backend.h"
@@ -91,6 +93,12 @@ int main(int argc, char *argv[]) {
 
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     idle.setWindow(window);
+    QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [&backend, window] {
+        const auto *chain = window->swapChain();
+        const QSize screen = window->screen() ? window->screen()->size() * window->devicePixelRatio() : QSize(0, 0);
+        backend.setSdrDisplayEdge(chain && chain->format() != QRhiSwapChain::SDR
+                                      ? -1 : std::max(screen.width(), screen.height()));
+    }, Qt::DirectConnection);
     // The player's frames share the window's GPU context, set on the render
     // thread as the scene graph starts and stops.
     QObject::connect(window, &QQuickWindow::sceneGraphInitialized, window,

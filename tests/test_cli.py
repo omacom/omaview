@@ -70,6 +70,28 @@ class CommandLineTests(unittest.TestCase):
         with open(out, "rb") as png:
             self.assertEqual(png.read(8), b"\x89PNG\r\n\x1a\n")
 
+    def test_frame_hdr_tonemaps_hlg_and_pq(self):
+        # Encode a known sRGB red in both HDR transfer functions. Interpreting
+        # the encoded values as SDR lifts green well above 60 in both cases.
+        for transfer in ("arib-std-b67", "smpte2084"):
+            with self.subTest(transfer=transfer):
+                clip = os.path.join(self.home, transfer + ".mkv")
+                out = os.path.join(self.home, transfer + ".png")
+                subprocess.run([
+                    "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=#cc2222:s=64x64:d=0.4",
+                    "-vf", "format=rgb24,zscale=min=gbr:pin=bt709:tin=iec61966-2-1:rin=full:"
+                    f"m=bt2020nc:p=bt2020:t={transfer}:r=tv:npl=203,format=yuv420p10le",
+                    "-c:v", "ffv1", "-color_primaries", "bt2020", "-color_trc", transfer,
+                    "-colorspace", "bt2020nc", clip,
+                ], check=True)
+                result = run("frame", clip, "--at", "0.1", "-o", out, home=self.home)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                pixel = subprocess.check_output(["ffmpeg", "-v", "error", "-i", out, "-vf", "crop=1:1:32:32",
+                                                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                self.assertEqual(len(pixel), 3)
+                for actual, expected in zip(pixel, (204, 34, 34)):
+                    self.assertAlmostEqual(actual, expected, delta=22)
+
     def test_info_of_a_picture(self):
         picture = os.path.join(self.home, "still.png")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x48", "-frames:v", "1",

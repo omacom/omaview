@@ -28,6 +28,7 @@
 #include "exif.h"
 #include "fixtures.h"
 #include "frames.h"
+#include "hdr.h"
 #include "mpris.h"
 #include "picture.h"
 #include "playlist.h"
@@ -707,7 +708,7 @@ private slots:
         QCOMPARE(last.size(), first.size());
         QVERIFY(first != last);
         QVERIFY(frames::filmstripFrame(m_clip, frames::filmstripFrames).isNull());
-        QVERIFY(QFileInfo::exists(frames::previewCacheDirectory() + "/" + Positions::key(m_clip) + ".strip.jpg"));
+        QVERIFY(QFileInfo::exists(frames::previewCacheDirectory() + "/v2-" + Positions::key(m_clip) + ".strip.jpg"));
     }
 
     // Previews
@@ -814,6 +815,79 @@ private slots:
         backend.startOver();
         QCOMPARE(backend.position(), qint64(0));
         QCOMPARE(backend.resumedAt(), qint64(-1));
+        backend.close();
+    }
+
+    void p010UsesHighBitsAndAveragesEachChromaBlock() {
+        QVideoFrameFormat format(QSize(4, 4), QVideoFrameFormat::Format_P010);
+        format.setColorSpace(QVideoFrameFormat::ColorSpace_BT2020);
+        format.setColorTransfer(QVideoFrameFormat::ColorTransfer_STD_B67);
+        format.setColorRange(QVideoFrameFormat::ColorRange_Video);
+        QVideoFrame frame(format);
+        QVERIFY(frame.map(QVideoFrame::WriteOnly));
+        // P010 stores Y above interleaved Cb, Cr pairs, all in the high ten bits.
+        const int y[] = {192, 320, 416, 288, 448, 576, 544, 672, 352, 480, 576, 320, 608, 736, 448, 704};
+        const int uv[] = {512, 512, 448, 608, 608, 480, 448, 416};
+        for (int plane : {0, 1}) {
+            for (int row = 0; row < (plane ? 2 : 4); ++row) {
+                auto *words = reinterpret_cast<quint16 *>(frame.bits(plane) + row * frame.bytesPerLine(plane));
+                for (int x = 0; x < 4; ++x)
+                    words[x] = (plane ? uv : y)[row * 4 + x] << 6;
+            }
+        }
+        frame.unmap();
+
+        // FFmpeg reference colors with each block's chroma repeated at full
+        // size, then with the four luma means (384, 480, 544, 512) at half size.
+        const auto check = [](const QColor &actual, QColor expected) {
+            QVERIFY2(qAbs(actual.red() - expected.red()) <= 5 && qAbs(actual.green() - expected.green()) <= 5
+                         && qAbs(actual.blue() - expected.blue()) <= 5, qPrintable(actual.name()));
+        };
+        const QImage full = hdr::forSdr(frame).toImage();
+        QCOMPARE(full.size(), QSize(4, 4));
+        check(full.pixelColor(0, 0), {30, 30, 30});
+        check(full.pixelColor(1, 0), {74, 74, 74});
+        check(full.pixelColor(3, 0), {136, 31, 11});
+        check(full.pixelColor(0, 3), {84, 131, 231});
+        check(full.pixelColor(3, 3), {0, 228, 111});
+
+        const QImage half = hdr::forSdr(frame, 2).toImage();
+        QCOMPARE(half.size(), QSize(2, 2));
+        check(half.pixelColor(0, 0), {97, 97, 97});
+        check(half.pixelColor(1, 0), {200, 90, 73});
+        check(half.pixelColor(0, 1), {85, 126, 216});
+        check(half.pixelColor(1, 1), {0, 171, 88});
+    }
+
+    void hdrPlaybackOnSdr() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        // HLG and PQ versions of the same red, as in the frame export test.
+        for (const QString &transfer : {QString("arib-std-b67"), QString("smpte2084")}) {
+            const QString clip = state.filePath(transfer + ".mkv");
+            QVERIFY(ffmpeg(state.path(), {"-f", "lavfi", "-i", "color=c=#cc2222:s=64x64:d=1",
+                "-vf", "format=rgb24,zscale=min=gbr:pin=bt709:tin=iec61966-2-1:rin=full:"
+                "m=bt2020nc:p=bt2020:t=" + transfer + ":r=tv:npl=203,format=yuv420p10le",
+                "-c:v", "ffv1", "-color_primaries", "bt2020", "-color_trc", transfer,
+                "-colorspace", "bt2020nc", clip}));
+            const int edge = transfer == "arib-std-b67" ? 32 : 64;
+            backend.setSdrDisplayEdge(edge);
+            backend.open({clip});
+            QTRY_VERIFY_WITH_TIMEOUT(backend.currentFrame().isValid(), 20000);
+            QVideoFrame frame = backend.currentFrame();
+            QCOMPARE(frame.size(), QSize(edge, edge));
+            QVERIFY(frame.startTime() >= 0);
+            const QColor red = frame.toImage().pixelColor(edge / 2, edge / 2);
+            const QImage poster = frames::poster(clip);
+            QVERIFY(!poster.isNull());
+            const QColor preview = poster.pixelColor(poster.width() / 2, poster.height() / 2);
+            QVERIFY2(preview.red() > 180 && preview.green() < 50 && preview.blue() < 50, qPrintable(preview.name()));
+            QVERIFY2(red.red() > 180 && red.green() < 50 && red.blue() < 50, qPrintable(red.name()));
+        }
         backend.close();
     }
 

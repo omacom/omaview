@@ -212,6 +212,8 @@ public:
     // The window's GPU context, from the render thread as the scene graph
     // starts and stops, so decoded frames stay on the GPU.
     void setRhi(QRhi *rhi);
+    // Negative for HDR passthrough, zero for full-size SDR.
+    void setSdrDisplayEdge(int edge) { m_sdrDisplayEdge = edge; }
     // Remembers where the open file was left and stops; the window calls it
     // on close, and the application again as it quits, which does nothing.
     Q_INVOKABLE void close();
@@ -320,10 +322,16 @@ private:
     // are never held together.
     mutable QMutex m_frameLock;
     QVideoFrame m_frame;
+    QVideoFrame m_original;
+    QVideoFrame exportFrame() const {
+        QMutexLocker locker(&m_frameLock);
+        return m_original.isValid() ? m_original : m_frame;
+    }
     QSize m_frameSize;
     QMutex m_outputLock;
     QVideoSink *m_output = nullptr;  // the window's
     QVideoFrame m_pendingFrame;  // latched by Save frame while the dialog is up
+    std::atomic_int m_sdrDisplayEdge{0};
     QMutex m_rhiLock;
     QRhi *m_rhi = nullptr;
 
