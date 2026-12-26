@@ -208,6 +208,130 @@ private slots:
         close(w);
     }
 
+    void volumeStepsAndScrolling() {
+        // Exercise the boost range even on a machine without WirePlumber.
+        const QString wpctl = m_dir.filePath("wpctl");
+        QVERIFY(write(wpctl, "#!/bin/sh\nexit 0\n"));
+        QVERIFY(QFile::setPermissions(wpctl, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", m_dir.path().toUtf8() + ':' + path);
+        auto w = open(m_dir.filePath("volume"));
+        qputenv("PATH", path);
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        auto &backend = *w->backend;
+        QCOMPARE(backend.maxVolume(), 1.5);
+        backend.open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing(), 10000);
+        backend.pause();
+        w->window->resize(960, 540);
+
+        backend.setVolume(0.97);
+        QTest::keyClick(w->window, Qt::Key_Up);
+        QCOMPARE(backend.volume(), 1.0);
+        QTest::keyClick(w->window, Qt::Key_Up);
+        QCOMPARE(backend.volume(), 1.05);
+        backend.setVolume(1.09);
+        QTest::keyClick(w->window, Qt::Key_Down);
+        QCOMPARE(backend.volume(), 1.05);
+
+        auto wheel = [&](int delta, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+            const QPoint center = w->window->contentItem()->boundingRect().center().toPoint();
+            QWheelEvent event(center, w->window->mapToGlobal(center), {}, QPoint(0, delta),
+                              Qt::NoButton, Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(w->window, &event);
+        };
+        // A fast scroll stops at 100% in either direction. A reversal works immediately.
+        wheel(-360);
+        QCOMPARE(backend.volume(), 1.0);
+        wheel(-120);
+        QCOMPARE(backend.volume(), 1.0);
+        wheel(120);
+        QCOMPARE(backend.volume(), 1.05);
+        wheel(-120);
+        QTest::qWait(250);
+        wheel(-60);
+        QCOMPARE(backend.volume(), 1.0);
+        wheel(-60);
+        QCOMPARE(backend.volume(), 0.95);
+        wheel(60);
+        QCOMPARE(backend.volume(), 0.95);
+        wheel(60);
+        QCOMPARE(backend.volume(), 1.0);
+        wheel(240);
+        QCOMPARE(backend.volume(), 1.0);
+        QTest::qWait(250);
+        wheel(120);
+        QCOMPARE(backend.volume(), 1.05);
+
+        // A touchpad can start a new gesture without a pause.
+        backend.setVolume(0.87);
+        wheel(0, Qt::ScrollBegin);
+        wheel(480, Qt::ScrollUpdate);
+        // A tiny movement back must not let the same gesture turn on boost.
+        wheel(-1, Qt::ScrollUpdate);
+        wheel(120, Qt::ScrollMomentum);
+        QCOMPARE(backend.volume(), 1.0);
+        wheel(0, Qt::ScrollEnd);
+        wheel(0, Qt::ScrollBegin);
+        wheel(120, Qt::ScrollUpdate);
+        QCOMPARE(backend.volume(), 1.05);
+        wheel(-120, Qt::ScrollUpdate);
+        wheel(60, Qt::ScrollUpdate);
+        QCOMPARE(backend.volume(), 1.0);
+        wheel(60, Qt::ScrollUpdate);
+        QCOMPARE(backend.volume(), 1.05);
+        wheel(0, Qt::ScrollEnd);
+
+        // Carry the unused half step into the next event, but not across a key press.
+        backend.setVolume(0.71);
+        wheel(180);
+        QCOMPARE(backend.volume(), 0.75);
+        wheel(60);
+        QCOMPARE(backend.volume(), 0.80);
+        wheel(60);
+        QTest::keyClick(w->window, Qt::Key_Down);
+        wheel(60);
+        QCOMPARE(backend.volume(), 0.75);
+
+        auto *slider = findItem(w->window->contentItem(), "volumeSlider");
+        QVERIFY(slider);
+        QTRY_VERIFY(slider->isVisible() && slider->width() > 0);
+        const double normal = slider->width() / backend.maxVolume();
+        auto point = [&](int offset) {
+            return slider->mapToScene(QPointF(normal + offset, slider->height() / 2)).toPoint();
+        };
+        // Dragging replaces the speed readout with the same percentage as the wheel.
+        auto *level = find<QQuickItem>(w.get(), "levelOsd");
+        auto *value = find<QQuickItem>(w.get(), "levelValue");
+        QVERIFY(level && value);
+        QTest::keyClick(w->window, Qt::Key_BracketRight);
+        QCOMPARE(value->property("text").toString(), QString("1.25×"));
+        QTest::mousePress(w->window, Qt::LeftButton, {}, point(-2));
+        QCOMPARE(backend.volume(), 1.0);
+        QCOMPARE(value->property("text").toString(), QString("100%"));
+        QTest::mouseMove(w->window, point(4));
+        QCOMPARE(backend.volume(), (normal + 4) / normal);
+        QCOMPARE(value->property("text").toString(), QString("107%"));
+        QTest::mouseMove(w->window, point(2));
+        QCOMPARE(backend.volume(), 1.0);
+        QCOMPARE(value->property("text").toString(), QString("100%"));
+        // Release without moving again after the usual display time has elapsed.
+        QTest::qWait(2300);
+        QCOMPARE(level->opacity(), 1.0);
+        QTest::mouseRelease(w->window, Qt::LeftButton, {}, point(2));
+        QTRY_COMPARE(level->opacity(), 0.0);
+        QTest::mouseClick(w->window, Qt::LeftButton, {}, point(-12));
+        QTRY_COMPARE(level->opacity(), 1.0);
+        QCOMPARE(value->property("text").toString(), QString("80%"));
+        wheel(120);
+        QCOMPARE(value->property("text").toString(), QString("85%"));
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void playsAndAnswersTheKeyboard() {
         auto w = open(m_dir.filePath("play"));
         QVERIFY(w->window);
