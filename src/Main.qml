@@ -43,6 +43,10 @@ ApplicationWindow {
     // and they stay as they were from one file to the next.
     property bool overlayShown: true
     property bool gridShown: false
+    onGridShownChanged: {
+        if (gridShown)
+            mediaTap.pendingPlayback = false
+    }
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
     property bool sized: false
@@ -287,7 +291,11 @@ ApplicationWindow {
             win.poke()
         }
         function onSeeked() { win.poke() }
-        function onPlayingChanged() { win.poke() }
+        function onPlaybackRequested() { mediaTap.pendingPlayback = false }
+        function onPlayingChanged() {
+            mediaTap.pendingPlayback = false
+            win.poke()
+        }
         function onVolumeChanged() { win.poke() }
         function onRateChanged() { win.poke() }
         function onRotationChanged() { win.poke() }
@@ -632,17 +640,23 @@ ApplicationWindow {
             }
         }
 
-        // Clicking plays and pauses; a double click is fullscreen, and its
-        // second click undoes the first one's pause.
-        // A picture only goes fullscreen.
         TapHandler {
-            id: tap
+            id: mediaTap
             enabled: backend.hasMedia
+            property bool pendingPlayback: false
+            // Let Qt confirm a single tap. Its exclusive doubleTapped signal
+            // also waits, so use the tap count on the second release instead.
+            exclusiveSignals: TapHandler.SingleTap | TapHandler.DoubleTap
             onTapped: {
-                if (!backend.isPicture)
-                    backend.togglePlay()
-                if (tap.tapCount === 2)
+                pendingPlayback = tapCount === 1 && win.playable
+                if (tapCount === 2)
                     win.toggleFullscreen()
+            }
+            onSingleTapped: {
+                if (pendingPlayback) {
+                    pendingPlayback = false
+                    backend.togglePlay()
+                }
             }
         }
         TapHandler {

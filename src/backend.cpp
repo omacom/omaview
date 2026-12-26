@@ -1257,6 +1257,7 @@ void Backend::togglePlay() {
 void Backend::play() {
     if (!m_player || m_picture)
         return;
+    emit playbackRequested();
     m_stopped = false;
     if (m_ended) {
         m_ended = false;
@@ -1267,8 +1268,10 @@ void Backend::play() {
 }
 
 void Backend::pause() {
-    if (m_player)
-        m_player->pause();
+    if (!m_player)
+        return;
+    emit playbackRequested();
+    m_player->pause();
 }
 
 void Backend::stop() {
