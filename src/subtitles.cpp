@@ -69,10 +69,28 @@ QList<Sidecar> find(const QString &videoPath) {
     return found;
 }
 
+QString plain(const QString &text) {
+    if (text.isEmpty())
+        return {};
+    // Match HTML/WebVTT tags (<i...>, </i...>, <00:01.000>) and ASS override
+    // blocks ({\...}) without eating literal angle brackets like "1 < 2 > 0".
+    static const QRegularExpression tags(R"(<(?:/?[A-Za-z][^<>]*|\d+:\d{2}(?::\d{2})?[.,]\d+)>|\{\\[^{}]*\})");
+    const QStringList lines = QString(text).replace("\r\n", "\n").replace('\r', '\n').split('\n');
+    QStringList out;
+    out.reserve(lines.size());
+    for (QString line : lines) {
+        line.remove(tags).replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&nbsp;", QString(QChar(0xa0))).replace("&amp;", "&");
+        line = line.trimmed();
+        if (!line.isEmpty())
+            out << line;
+    }
+    return out.join('\n');
+}
+
 QList<Cue> parseWebVtt(const QString &text) {
     QList<Cue> cues;
     static const QRegularExpression timing(R"(^\s*([\d:.,]+)\s*-->\s*([\d:.,]+))");
-    static const QRegularExpression tags(R"(<[^>]*>|\{\\[^}]*\})");
     const QStringList lines = QString(text).replace("\r\n", "\n").replace('\r', '\n').split('\n');
     for (qsizetype i = 0; i < lines.size(); ++i) {
         const auto match = timing.match(lines.at(i));
@@ -83,10 +101,8 @@ QList<Cue> parseWebVtt(const QString &text) {
         cue.end = timestamp(match.captured(2));
         QStringList body;
         for (++i; i < lines.size() && !lines.at(i).trimmed().isEmpty(); ++i)
-            body << QString(lines.at(i)).remove(tags).replace("&lt;", "<").replace("&gt;", ">")
-                        .replace("&nbsp;", QString(QChar(0xa0))).replace("&amp;", "&").trimmed();
-        body.removeAll(QString());
-        cue.text = body.join('\n');
+            body << lines.at(i);
+        cue.text = plain(body.join('\n'));
         if (cue.start >= 0 && cue.end > cue.start && !cue.text.isEmpty())
             cues << cue;
     }
