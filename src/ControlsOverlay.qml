@@ -12,6 +12,7 @@ Item {
     signal showGrid()
     property bool fullscreen: false
     property Item picture
+    readonly property bool adjusting: timeline.dragFraction >= 0 || volumeDrag.pressed
     // Narrow windows keep what matters most: play, the time, fullscreen.
     // Everything medium adds needs about 670px, and roomy's volume and
     // audio track another 180, with room to spare for a wider font.
@@ -88,6 +89,8 @@ Item {
         spacing: 12
 
         Timeline {
+            id: timeline
+            objectName: "overlayTimeline"
             visible: !backend.isPicture
             expanded: true
             Layout.fillWidth: true
@@ -214,6 +217,7 @@ Item {
                     }
                 }
                 MouseArea {
+                    id: volumeDrag
                     anchors.fill: parent
                     preventStealing: true
                     function set(x) { backend.setVolume(Math.max(0, Math.min(1, x / width)) * backend.maxVolume) }

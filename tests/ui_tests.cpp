@@ -655,6 +655,76 @@ private slots:
         close(w);
     }
 
+    void videoControlsHideWhileThePointerIsIdle() {
+        auto w = open(m_dir.filePath("idle-controls"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing() && w->backend->hasVideo(), 10000);
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        auto visible = [overlay] { return overlay->property("active").toBool(); };
+        QTRY_VERIFY(visible());
+        QTRY_VERIFY_WITH_TIMEOUT(!visible(), 4000);
+        QVERIFY(w->backend->playing());
+        QVERIFY(!find<QQuickItem>(w.get(), "progressLine")->isVisible());
+
+        auto *corner = find<QQuickItem>(w.get(), "cornerOsd");
+        QVERIFY(!corner->isVisible());
+        QTRY_VERIFY(w->backend->seekable());
+        QTest::keyClick(w->window, Qt::Key_Left);
+        auto *status = find<QQuickItem>(w.get(), "cornerStatus");
+        QTRY_VERIFY(status->property("text").toString().startsWith("00:00 / "));
+        QVERIFY(!visible());
+
+        QTest::mouseMove(w->window, QPoint(100, 100));
+        QTRY_VERIFY(visible());
+        auto *timeline = find<QQuickItem>(w.get(), "overlayTimeline");
+        QTRY_VERIFY(timeline->property("usable").toBool());
+        const QPoint scrub = timeline->mapToScene(QPointF(timeline->width() * 0.1, timeline->height() / 2)).toPoint();
+        QTest::mousePress(w->window, Qt::LeftButton, Qt::NoModifier, scrub);
+        QTRY_VERIFY(timeline->property("dragFraction").toDouble() >= 0);
+        QTest::qWait(2700);
+        QVERIFY(visible());
+        QTest::mouseRelease(w->window, Qt::LeftButton, Qt::NoModifier, scrub);
+
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QVERIFY(!visible());
+        QTest::mouseMove(w->window, QPoint(150, 100));
+        QVERIFY(!visible());
+        QTest::keyClick(w->window, Qt::Key_Tab);
+        QTRY_VERIFY(visible());
+        QTRY_VERIFY_WITH_TIMEOUT(!visible(), 4000);
+
+        w->backend->pause();
+        QTRY_VERIFY(visible());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void videoControlsStayVisibleWhileChoosingAFile() {
+        auto w = open(m_dir.filePath("picker-controls"));
+        QVERIFY(w->window);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->playing() && w->backend->hasVideo(), 10000);
+        auto *overlay = find<QQuickItem>(w.get(), "overlay");
+        QTest::keyClick(w->window, Qt::Key_O, Qt::ControlModifier);
+        QCOMPARE(w->picker->opens, 1);
+        QTest::qWait(2700);
+        QVERIFY(overlay->property("active").toBool());
+
+        emit w->picker->cancelled();
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->property("active").toBool(), 4000);
+        QVERIFY(w->backend->playing());
+        close(w);
+    }
+
     // With OMAVIEW_README_SHOTS set to a directory, shoots the README's
     // pictures in the real window: a made-up fjord, at a time of day each,
     // with a camera's EXIF, and two films made from it. Run it with

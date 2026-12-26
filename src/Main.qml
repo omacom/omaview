@@ -39,9 +39,29 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool fullscreen: visibility === Window.FullScreen
-    // The controls show from the start; Tab hides them and brings them back,
-    // and they stay as they were from one file to the next.
+    // Tab's choice carries over between files. Idle hiding is temporary.
     property bool overlayShown: true
+    property bool controlsIdle: false
+    readonly property bool controlsVisible: overlayShown && !controlsIdle
+    readonly property bool canHideControls: overlayShown && backend.hasVideo && backend.playing
+        && !gridShown && !infoCard.visible && !help.visible && !backend.fileDialogPending
+        && !(controls.item && controls.item.adjusting)
+    onCanHideControlsChanged: wakeControls()
+
+    function wakeControls() {
+        controlsIdle = false
+        if (canHideControls)
+            controlsTimer.restart()
+        else
+            controlsTimer.stop()
+    }
+
+    Timer {
+        id: controlsTimer
+        interval: 2500
+        onTriggered: win.controlsIdle = true
+    }
+
     property bool gridShown: false
     // The grid's tiles keep their size from one showing to the next.
     property real gridTileSize: 240
@@ -392,7 +412,15 @@ ApplicationWindow {
         enabled: win.playable
         onActivated: backend.cycleAudio()
     }
-    Shortcut { sequence: "Tab"; onActivated: win.overlayShown = !win.overlayShown }
+    Shortcut {
+        sequence: "Tab"
+        onActivated: {
+            if (win.controlsIdle)
+                win.wakeControls()
+            else
+                win.overlayShown = !win.overlayShown
+        }
+    }
     Shortcut { sequence: "F"; onActivated: win.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
@@ -582,7 +610,7 @@ ApplicationWindow {
             width: root.picture.width * 0.9
             x: root.picture.x + (root.picture.width - width) / 2
             y: root.picture.y + root.picture.height - height - root.picture.height * 0.06
-               - (win.overlayShown ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
+               - (win.controlsVisible ? Math.max(0, 140 - (root.height - root.picture.y - root.picture.height)) : 0)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.pixelSize: Math.max(14, Math.round(root.picture.height * 0.045))
@@ -665,9 +693,19 @@ ApplicationWindow {
         HoverHandler {
             id: pointer
             property bool still: false
+            property point lastPosition: Qt.point(-1, -1)
             cursorShape: !backend.hasMedia ? Qt.PointingHandCursor
-                         : still && !win.overlayShown ? Qt.BlankCursor : Qt.ArrowCursor
-            onPointChanged: { still = false; stillTimer.restart() }
+                         : still && !win.controlsVisible ? Qt.BlankCursor : Qt.ArrowCursor
+            onPointChanged: {
+                const position = point.position
+                if (!hovered || (position.x === lastPosition.x && position.y === lastPosition.y))
+                    return
+                lastPosition = position
+                still = false
+                stillTimer.restart()
+                win.wakeControls()
+            }
+            onHoveredChanged: if (!hovered) lastPosition = Qt.point(-1, -1)
         }
         Timer { id: stillTimer; interval: 1000; onTriggered: pointer.still = true }
 
@@ -721,7 +759,7 @@ ApplicationWindow {
             objectName: "cornerOsd"
             property bool shown: false
             visible: opacity > 0
-            opacity: shown && backend.hasMedia && !win.overlayShown ? 1 : 0
+            opacity: shown && backend.hasMedia && !win.controlsVisible ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 180 } }
             x: win.rightToLeft ? parent.width - width - 20 : 20
             y: 20
@@ -829,7 +867,7 @@ ApplicationWindow {
             id: controls
             objectName: "overlay"
             anchors.fill: parent
-            active: win.overlayShown && backend.hasMedia
+            active: win.controlsVisible && backend.hasMedia
             sourceComponent: ControlsOverlay {
                 fullscreen: win.fullscreen
                 picture: pictureView

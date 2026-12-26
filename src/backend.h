@@ -53,6 +53,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString artist READ artist NOTIFY metadataChanged)
     Q_PROPERTY(QString coverArt READ coverArt NOTIFY metadataChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
+    Q_PROPERTY(bool fileDialogPending READ fileDialogPending NOTIFY fileDialogPendingChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY statusChanged)
     Q_PROPERTY(bool ended READ ended NOTIFY statusChanged)
     Q_PROPERTY(qint64 position READ position NOTIFY positionChanged)
@@ -117,6 +118,7 @@ public:
     QString artist() const { return m_artist; }
     QString coverArt() const { return m_coverArt; }
     bool playing() const;
+    bool fileDialogPending() const { return m_fileDialogPending; }
     bool loading() const;
     bool ended() const { return m_ended; }
     qint64 position() const { return m_position; }
@@ -229,6 +231,7 @@ signals:
     void mediaChanged();
     void metadataChanged();
     void playingChanged();
+    void fileDialogPendingChanged();
     void statusChanged();
     void positionChanged();
     void durationChanged();
@@ -280,6 +283,7 @@ private:
     void clear();
     void resetFile();
     void copyFrame();
+    void setFileDialogPending(bool pending);
     void rememberPosition();
     enum class Problem { None, Missing, Unreadable, Unplayable, Format, Access, PictureFormat, PictureBroken };
     void setError(Problem problem);
@@ -310,6 +314,7 @@ private:
     Options m_options;
     std::unique_ptr<FilePicker> m_ownPicker;
     FilePicker *m_picker = nullptr;
+    bool m_fileDialogPending = false;
     Positions m_positions;
     QString m_language = "en";
 

@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusArgument>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -9,6 +10,8 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDir>
 #include <QFileInfo>
 #include <QRandomGenerator>
@@ -114,6 +117,16 @@ QString openFolder() {
 
 PortalFilePicker::PortalFilePicker(QObject *parent) : FilePicker(parent) {
     registerPortalFilterTypes();
+    auto *watcher = new QDBusServiceWatcher(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                            QDBusConnection::sessionBus(),
+                                            QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &oldOwner) {
+        if (m_pendingOwner.isEmpty() || m_pendingOwner != oldOwner)
+            return;
+        clearPending();
+        emit failed(tr("The XDG desktop portal file chooser is not available."));
+    });
 }
 
 PortalFilePicker::~PortalFilePicker() {
@@ -150,7 +163,7 @@ void PortalFilePicker::saveImage(const QUrl &suggestedUrl) {
 bool PortalFilePicker::connectToRequestPath(const QString &path) {
     m_pendingPath = path;
     return QDBusConnection::sessionBus().connect(
-        QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingPath,
+        m_pendingOwner, m_pendingPath,
         QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
         this, SLOT(handleResponse(uint,QVariantMap)));
 }
@@ -161,7 +174,7 @@ void PortalFilePicker::closePendingRequest() {
     // Direct method call without QDBusInterface so closing a stuck portal
     // request (including from ~PortalFilePicker) never blocks on Introspect.
     QDBusMessage message = QDBusMessage::createMethodCall(
-        QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingPath,
+        m_pendingOwner, m_pendingPath,
         QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Close"));
     QDBusConnection::sessionBus().send(message);
 }
@@ -181,7 +194,10 @@ void PortalFilePicker::requestFile(const QString &method, const QString &title,
                           QStringLiteral("/org/freedesktop/portal/desktop"),
                           QStringLiteral("org.freedesktop.portal.FileChooser"),
                           bus);
-    if (!portal.isValid()) {
+    // Route the call and its response through the same unique owner, even
+    // if another process takes the portal name while the chooser is open.
+    const QString owner = portal.isValid() ? bus.interface()->serviceOwner(portal.service()).value() : QString();
+    if (owner.isEmpty()) {
         emit failed(tr("The XDG desktop portal file chooser is not available."));
         return;
     }
@@ -197,6 +213,7 @@ void PortalFilePicker::requestFile(const QString &method, const QString &title,
         QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
 
     m_pendingAction = action;
+    m_pendingOwner = owner;
     if (!connectToRequestPath(predictedPath)) {
         clearPending();
         emit failed(tr("Could not listen for the portal file picker response."));
@@ -204,8 +221,9 @@ void PortalFilePicker::requestFile(const QString &method, const QString &title,
     }
 
     const int generation = ++m_pendingGeneration;
-    auto *watcher = new QDBusPendingCallWatcher(
-        portal.asyncCall(method, QString(), title, options), this);
+    auto call = QDBusMessage::createMethodCall(owner, portal.path(), portal.interface(), method);
+    call << QString() << title << options;
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
     m_pendingWatcher = watcher;
 
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, generation]() {
@@ -231,7 +249,7 @@ void PortalFilePicker::requestFile(const QString &method, const QString &title,
         const QString actualPath = reply.value().path();
         if (actualPath != m_pendingPath) {
             QDBusConnection::sessionBus().disconnect(
-                QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingPath,
+                m_pendingOwner, m_pendingPath,
                 QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
                 this, SLOT(handleResponse(uint,QVariantMap)));
             if (!connectToRequestPath(actualPath)) {
@@ -271,11 +289,12 @@ void PortalFilePicker::clearPending() {
     }
     if (!m_pendingPath.isEmpty()) {
         QDBusConnection::sessionBus().disconnect(
-            QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingPath,
+            m_pendingOwner, m_pendingPath,
             QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
             this, SLOT(handleResponse(uint,QVariantMap)));
     }
 
     m_pendingPath.clear();
+    m_pendingOwner.clear();
     m_pendingAction = Action::None;
 }
