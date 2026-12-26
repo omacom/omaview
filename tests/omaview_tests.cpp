@@ -35,6 +35,7 @@
 #include "probe.h"
 #include "subtitles.h"
 #include "theme.h"
+#include "thumbnails.h"
 #include "translator.h"
 
 namespace {
@@ -708,6 +709,21 @@ private slots:
         QVERIFY(first != last);
         QVERIFY(frames::filmstripFrame(m_clip, frames::filmstripFrames).isNull());
         QVERIFY(QFileInfo::exists(frames::previewCacheDirectory() + "/" + Positions::key(m_clip) + ".strip.jpg"));
+    }
+
+
+    void pictureThumbsAreCachedOutsideTheLibrary() {
+        const QSize tile(160, 120);
+        const QImage first = thumbnails::picture(m_picture, tile);
+        QVERIFY(!first.isNull());
+        const QString cache = thumbnails::cacheDirectory() + "/" + Positions::key(m_picture) + ".jpg";
+        QVERIFY(cache.startsWith(m_home.filePath("cache")));
+        // Disk write is async; wait briefly for the cache file.
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(cache), 2000);
+        const QImage again = thumbnails::picture(m_picture, tile);
+        QCOMPARE(again.size(), first.size());
+        frames::prunePreviewCache(thumbnails::cacheDirectory(), 0);
+        QVERIFY(!QFileInfo::exists(cache));
     }
 
     // Previews

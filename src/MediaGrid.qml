@@ -72,7 +72,7 @@ FocusScope {
         cellHeight: tileHeight + gap
         model: backend.playlist
         currentIndex: backend.playlistIndex
-        cacheBuffer: height
+        cacheBuffer: height * 3
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: true
         highlightFollowsCurrentItem: false
@@ -122,7 +122,8 @@ FocusScope {
                     visible: tile.kind !== "audio"
                     source: tile.kind === "audio" ? "" : "image://thumbnail/" + tile.address
                     sourceSize: Qt.size(view.decodeWidth, Math.round(view.decodeWidth * 3 / 4))
-                    fillMode: Image.PreserveAspectCrop
+                    // Whole picture in the tile — crop made portraits unrecognisable.
+                    fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
                 // A song has no picture of its own here: its name.
@@ -159,7 +160,7 @@ FocusScope {
                         visible: started
                         onStatusChanged: if (status === Image.Ready) started = true
                         source: "image://thumbnail/frame/" + frame + "/" + tile.address
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         retainWhileLoading: true
                         Timer {
