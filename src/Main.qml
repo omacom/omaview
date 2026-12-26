@@ -74,7 +74,7 @@ ApplicationWindow {
         { keys: "↑ ↓", action: qsTr("Louder or quieter") },
         { keys: "M", action: qsTr("Mute") },
         { keys: "R", action: qsTr("Loop, or stop looping") },
-        { keys: "C", action: qsTr("Next subtitles, or off") },
+        { keys: "C  Shift+C", action: qsTr("Next subtitles, or off") },
         { keys: "A", action: qsTr("Next audio track") },
         { keys: "Ctrl+S", action: qsTr("Save the frame") },
         { keys: "E", action: qsTr("Trim in Omacut") }
@@ -386,6 +386,11 @@ ApplicationWindow {
         sequence: "C"
         enabled: win.playable
         onActivated: backend.cycleSubtitles()
+    }
+    Shortcut {
+        sequence: "Shift+C"
+        enabled: win.playable
+        onActivated: backend.subtitlesOff()
     }
     Shortcut {
         sequence: "A"

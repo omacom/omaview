@@ -273,6 +273,43 @@ private slots:
         QTRY_COMPARE(subtitle->property("text").toString(), QString("Then we walked."));
         w->backend->seek(1500);
         shot(w.get(), "1-bare");
+        // Shift+C turns them straight off, and keeps them off (where C would
+        // bring them back), and C brings them back.
+        QTest::keyClick(w->window, Qt::Key_C, Qt::ShiftModifier);
+        QCOMPARE(w->backend->subtitleLabel(), QString());
+        QTest::keyClick(w->window, Qt::Key_C, Qt::ShiftModifier);
+        QCOMPARE(w->backend->subtitleLabel(), QString());
+        QTest::keyClick(w->window, Qt::Key_C);
+        QCOMPARE(w->backend->subtitleLabel(), QString("English"));
+        // A right click on the subtitles control lists every choice, Off
+        // first, to pick from: with the keys, or with a click. The control
+        // needs a window wide enough for it.
+        const QSize size = w->window->size();
+        w->window->resize(960, 540);
+        auto *subtitleButton = find<QQuickItem>(w.get(), "subtitleButton");
+        QTRY_VERIFY(subtitleButton->isVisible());
+        auto *subtitleMenu = find<QObject>(w.get(), "subtitleMenu");
+        auto openMenu = [&] {
+            QTest::mouseClick(w->window, Qt::RightButton, {},
+                              subtitleButton->mapToScene(QPointF(subtitleButton->width() / 2, subtitleButton->height() / 2)).toPoint());
+            QTRY_VERIFY(subtitleMenu->property("opened").toBool());
+        };
+        openMenu();
+        auto *subtitleList = find<QQuickItem>(w.get(), "subtitleList");
+        QCOMPARE(subtitleList->property("count").toInt(), 2);
+        QCOMPARE(subtitleList->property("currentIndex").toInt(), 1);  // English, as showing
+        QTest::keyClick(w->window, Qt::Key_Up);
+        QTest::keyClick(w->window, Qt::Key_Return);
+        QCOMPARE(w->backend->subtitleLabel(), QString());
+        QTRY_VERIFY(!subtitleMenu->property("visible").toBool());
+        openMenu();
+        QQuickItem *english = nullptr;
+        QMetaObject::invokeMethod(subtitleList, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, english), Q_ARG(int, 1));
+        QVERIFY(english);
+        QTest::mouseClick(w->window, Qt::LeftButton, {}, english->mapToScene(QPointF(english->width() / 2, english->height() / 2)).toPoint());
+        QCOMPARE(w->backend->subtitleLabel(), QString("English"));
+        QTRY_VERIFY(!subtitleMenu->property("visible").toBool());
+        w->window->resize(size);
 
         // Seeking with the keys, and a tenth of the way with the digits.
         w->backend->seek(1000);
@@ -493,6 +530,80 @@ private slots:
         w->backend->pause();
         QTRY_COMPARE(find<QQuickItem>(w.get(), "levelOsd")->opacity(), 1.0);
         shot(w.get(), "8-light");
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void aLongSubtitleListScrollsToPickFrom() {
+        // Thirteen choices, more than the list shows at once, in a light theme,
+        // where the names must read on the list's background.
+        const QString state = m_dir.filePath("subtitles");
+        QVERIFY(QDir().mkpath(state + "/theme"));
+        QVERIFY(write(state + "/theme/colors.toml", "accent = \"#1e66f5\"\nbackground = \"#eff1f5\"\n"
+                                                   "foreground = \"#4c4f69\"\nmuted = \"#8c8fa1\"\n"));
+        const QString film = state + "/film/coast.mkv";
+        QVERIFY(QDir().mkpath(state + "/film"));
+        QVERIFY(QFile::copy(m_clip, film));
+        for (const char *language : {"da", "de", "es", "fi", "fr", "it", "ja", "nl", "no", "pl", "pt", "sv"})
+            QVERIFY(write(state + "/film/coast." + language + ".srt", "1\n00:00:00,500 --> 00:00:04,000\nHello.\n"));
+        auto w = open(state);
+        QVERIFY(w->window);
+        w->window->resize(960, 540);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w->window));
+        w->backend->open({film});
+        QTRY_VERIFY_WITH_TIMEOUT(w->backend->subtitleChoices() == 13, 10000);
+        const QStringList labels = w->backend->subtitleLabels();
+        QCOMPARE(labels.size(), 13);
+        // The window takes the film's shape, too narrow for the control.
+        w->window->resize(960, 540);
+
+        // Opened on a track near the end, that row in view.
+        w->backend->chooseSubtitles(11);
+        auto *button = find<QQuickItem>(w.get(), "subtitleButton");
+        QTRY_VERIFY(button->isVisible());
+        auto *menu = find<QObject>(w.get(), "subtitleMenu");
+        const QPoint middle = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+        QTest::mouseClick(w->window, Qt::RightButton, {}, middle);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        auto *list = find<QQuickItem>(w.get(), "subtitleList");
+        QVariant model = list->property("model");
+        if (model.canConvert<QJSValue>())
+            model = model.value<QJSValue>().toVariant();
+        QCOMPARE(model.toStringList(), QStringList{"Off"} + labels);
+        QVERIFY(list->property("contentHeight").toReal() > list->height());
+        QCOMPARE(list->property("currentIndex").toInt(), 12);
+        auto row = [&](int index) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+            return item;
+        };
+        auto inView = [&](QQuickItem *item) {
+            const qreal top = list->property("contentY").toReal();
+            return item && item->y() >= top - 0.5 && item->y() + item->height() <= top + list->height() + 0.5;
+        };
+        QTRY_VERIFY(inView(row(12)));
+        // The names in the theme's colours: the one showing in its accent.
+        QCOMPARE(findItem(row(12), "subtitleName")->property("color").value<QColor>(), QColor("#1e66f5"));
+        QCOMPARE(findItem(row(11), "subtitleName")->property("color").value<QColor>(), QColor("#4c4f69"));
+        // Scrolled away and put away without a choice, it opens on that row again.
+        QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+        QTRY_VERIFY(!inView(row(12)));
+        QTest::keyClick(w->window, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QTest::mouseClick(w->window, Qt::RightButton, {}, middle);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QTRY_VERIFY(inView(row(12)));
+
+        // Back up the list, and a click on a row there picks it.
+        QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+        QTRY_VERIFY(inView(row(2)));
+        QQuickItem *second = row(2);
+        QTest::mouseClick(w->window, Qt::LeftButton, {},
+                          second->mapToScene(QPointF(second->width() / 2, second->height() / 2)).toPoint());
+        QCOMPARE(w->backend->subtitleLabel(), labels.at(1));
+        QTRY_VERIFY(!menu->property("visible").toBool());
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
