@@ -57,6 +57,7 @@ ApplicationWindow {
         { keys: "1", action: qsTr("Actual size") },
         { keys: "← → ↑ ↓", action: qsTr("Move around, zoomed in") },
         { keys: "R  Shift+R", action: qsTr("Turn right or left") },
+        { keys: "B", action: qsTr("Change the transparent background") },
         { keys: "Space", action: qsTr("Pause or play an animation") },
         { keys: "Ctrl+P", action: qsTr("Print") },
         { keys: "E", action: qsTr("Edit in Omasnap") }
@@ -358,6 +359,7 @@ ApplicationWindow {
     // R turns a picture, and loops a video or a song.
     Shortcut { sequence: "R"; enabled: backend.hasMedia; onActivated: win.picture ? backend.rotate(90) : backend.toggleLoop() }
     Shortcut { sequence: "Shift+R"; enabled: win.picture; onActivated: backend.rotate(-90) }
+    Shortcut { sequence: "B"; enabled: win.picture && backend.transparent; onActivated: backend.cycleTransparentBackground() }
     Shortcut { sequence: ","; enabled: win.playable; onActivated: { backend.stepFrame(-1) } }
     Shortcut { sequence: "."; enabled: win.playable; onActivated: { backend.stepFrame(1) } }
     Shortcut {
@@ -474,7 +476,8 @@ ApplicationWindow {
             visible: win.picture && backend.error === ""
             animated: backend.animated
             vector: backend.vector
-            transparent: backend.transparent
+            backdropMode: backend.transparentBackground
+            fallbackBackground: theme.background
             vectorSize: backend.pictureSize
             turn: backend.rotation
             onZoomChanged: win.poke()
@@ -503,6 +506,8 @@ ApplicationWindow {
         function showPicture() {
             if (!win.picture) {
                 pictureView.source = ""
+                pictureView.transparent = false
+                pictureView.authorBackground = backend.pictureBackground
                 return
             }
             // The window is asked for the picture's shape first.
@@ -512,6 +517,10 @@ ApplicationWindow {
                 return
             if (!win.nextPictureDecoded())
                 return
+            // Kept with the picture shown, so an incoming file's backdrop
+            // never appears behind the previous picture while it decodes.
+            pictureView.transparent = backend.transparent
+            pictureView.authorBackground = backend.pictureBackground
             pictureView.source = source
         }
         Connections {

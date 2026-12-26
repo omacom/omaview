@@ -81,6 +81,64 @@ inline QByteArray jpegWithExif(const QImage &image, const QList<Tag> &camera, co
     return jpeg;
 }
 
+inline quint32 pngCrc(const QByteArray &bytes) {
+    quint32 crc = 0xFFFFFFFFu;
+    for (char byte : bytes) {
+        crc ^= uchar(byte);
+        for (int i = 0; i < 8; ++i)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+inline QByteArray pngChunk(const QByteArray &type, const QByteArray &data) {
+    QByteArray out(4, 0);
+    qToBigEndian(quint32(data.size()), out.data());
+    out += type;
+    out += data;
+    QByteArray crc(4, 0);
+    qToBigEndian(pngCrc(type + data), crc.data());
+    out += crc;
+    return out;
+}
+
+// A PNG of the image with an extra ancillary chunk inserted before the first IDAT.
+inline QByteArray pngWithChunk(const QImage &image, const QByteArray &type, const QByteArray &data) {
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    if (!image.save(&buffer, "PNG"))
+        return {};
+    qsizetype at = 8;
+    while (at + 12 <= png.size()) {
+        const quint32 length = qFromBigEndian<quint32>(png.constData() + at);
+        if (png.mid(at + 4, 4) == "IDAT") {
+            png.insert(at, pngChunk(type, data));
+            return png;
+        }
+        at += 12 + qsizetype(length);
+    }
+    return {};
+}
+
+// A 1x1 PNG header carrying the given chunks before IDAT, for testing chunk
+// parsing across bit depths and color types.
+inline QByteArray minimalPng(quint8 bitDepth, quint8 colorType,
+                             const QList<std::pair<QByteArray, QByteArray>> &chunks) {
+    QByteArray ihdr(13, 0);
+    qToBigEndian(quint32(1), ihdr.data());
+    qToBigEndian(quint32(1), ihdr.data() + 4);
+    ihdr[8] = char(bitDepth);
+    ihdr[9] = char(colorType);
+    QByteArray png("\x89PNG\r\n\x1a\n", 8);
+    png += pngChunk("IHDR", ihdr);
+    for (const auto &[type, data] : chunks)
+        png += pngChunk(type, data);
+    png += pngChunk("IDAT", {});
+    png += pngChunk("IEND", {});
+    return png;
+}
+
 // A fjord in flat colours: a sky, a sun low between two ranges of peaks,
 // still water with its light on it, and a dark shore with two spruces.
 // `light` runs from night (0) through dusk to day (1); `shift` moves the
