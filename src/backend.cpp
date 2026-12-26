@@ -343,8 +343,7 @@ void Backend::ensurePlayer() {
             // read the frame on screen.
             {
                 QMutexLocker locker(&m_outputLock);
-                if (m_output)
-                    m_output->setVideoFrame(frame);
+                forwardFrame(frame);
             }
             if (size.isValid())
                 QMetaObject::invokeMethod(this, [this, size, upright, generation]() mutable {
@@ -415,14 +414,39 @@ void Backend::ensurePlayer() {
     emit playerReadyChanged();
 }
 
+// Called with m_outputLock held. Qt Quick can reuse the first frame's
+// colour parameters even after switching to another pixel format and back.
+void Backend::forwardFrame(const QVideoFrame &frame) {
+    if (m_output) {
+        const auto format = frame.surfaceFormat();
+        auto &first = m_outputFormats[format.pixelFormat()];
+        if (!first.isValid())
+            first = format;
+        if (first.colorSpace() == format.colorSpace() && first.colorRange() == format.colorRange()
+            && first.colorTransfer() == format.colorTransfer() && first.maxLuminance() == format.maxLuminance()) {
+            m_output->setVideoFrame(frame);
+            return;
+        }
+        // Keep the old picture until the GUI thread replaces the output.
+        // The Loader calls setVideoSink, so it must run outside this lock.
+        m_output = nullptr;
+        QMetaObject::invokeMethod(this, &Backend::videoOutputResetRequested, Qt::QueuedConnection);
+    }
+    m_waitingFrame = frame;
+}
+
 void Backend::setVideoSink(QVideoSink *sink) {
-    // The VideoOutput detaches itself as its destruction begins, before its
-    // sink is torn down; the lock waits out a frame being handed over.
-    const QVideoFrame frame = currentFrame();
     QMutexLocker locker(&m_outputLock);
     m_output = sink;
-    if (m_output && frame.isValid())
-        m_output->setVideoFrame(frame);
+    m_outputFormats.clear();
+    if (sink && m_waitingFrame.isValid())
+        forwardFrame(std::exchange(m_waitingFrame, QVideoFrame()));
+}
+
+void Backend::detachVideoSink(QVideoSink *sink) {
+    QMutexLocker locker(&m_outputLock);
+    if (m_output == sink)
+        m_output = nullptr;
 }
 
 void Backend::setRhi(QRhi *rhi) {
@@ -543,6 +567,11 @@ void Backend::resetFile() {
     }
     // KeepLastFrame ignores an empty frame, so the window clears it itself.
     emit pictureCleared();
+    // A frame retained during clearOutput must not be replayed by a queued reset.
+    {
+        QMutexLocker locker(&m_outputLock);
+        m_waitingFrame = QVideoFrame();
+    }
     m_videoSize = QSize();
     m_videoTurned = false;
     m_probe = probe::Info();
