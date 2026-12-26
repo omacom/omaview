@@ -65,6 +65,7 @@ The keys mean what fits what's shown: the arrows step through pictures and seek 
 | `↑` `↓` / `M` | Louder or quieter, up to 150% / mute |
 | `R` | Loop, or stop looping |
 | `C` / `A` | Next subtitles, or off / next audio track |
+| `Alt+[` `Alt+]` | Lower or raise subtitles |
 | `Enter` | At the end of a file, play the next one |
 | `Ctrl+S` | Save the frame as a PNG |
 | `E` | Trim in Omacut |
@@ -89,7 +90,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 
 ## What it remembers
 
-Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, and the subtitle and audio languages you last picked. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.
+Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, and the subtitle language, position and audio language you last picked. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.
 
 Subtitles start off unless the film speaks a language other than yours and has subtitles in yours. Files beside the video named after it (`movie.srt`, `movie.en.srt`, `.vtt`, `.ass`) are offered too. Bitmap subtitle tracks (PGS, VobSub) aren't shown, and the info card says so.
 
