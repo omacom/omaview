@@ -14,6 +14,7 @@
 #include <QRandomGenerator>
 #include <QStandardPaths>
 
+#include "subtitles.h"
 #include "texts.h"
 
 namespace {
@@ -86,6 +87,20 @@ PortalFileFilters mediaFilters() {
     };
 }
 
+PortalFileFilter subtitleFilter() {
+    PortalFilterRules rules;
+    for (const QString &extension : subtitles::extensions())
+        rules.append({0, QStringLiteral("*.") + extension});
+    return {Texts::tr("Subtitle files"), rules};
+}
+
+PortalFileFilters subtitleFilters() {
+    return {
+        subtitleFilter(),
+        {Texts::tr("All files"), {{0, QStringLiteral("*")}}},
+    };
+}
+
 PortalFileFilter pngFilter() {
     return {Texts::tr("PNG image"), {{0, QStringLiteral("*.png")}}};
 }
@@ -110,6 +125,15 @@ QString openFolder() {
     }
     return QDir::homePath();
 }
+
+QString subtitleFolder(const QString &folder) {
+    if (!folder.isEmpty() && QDir(folder).exists())
+        return folder;
+    const QString movies = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if (QDir(movies).exists())
+        return movies;
+    return QDir::homePath();
+}
 }
 
 PortalFilePicker::PortalFilePicker(QObject *parent) : FilePicker(parent) {
@@ -131,6 +155,17 @@ void PortalFilePicker::openMedia() {
     options.insert(QStringLiteral("current_filter"), QVariant::fromValue(mediaFilter()));
 
     requestFile(QStringLiteral("OpenFile"), tr("Open"), options, Action::Open);
+}
+
+void PortalFilePicker::openSubtitles(const QString &folder) {
+    QVariantMap options;
+    options.insert(QStringLiteral("accept_label"), tr("Open"));
+    options.insert(QStringLiteral("modal"), true);
+    options.insert(QStringLiteral("current_folder"), portalPathBytes(subtitleFolder(folder)));
+    options.insert(QStringLiteral("filters"), QVariant::fromValue(subtitleFilters()));
+    options.insert(QStringLiteral("current_filter"), QVariant::fromValue(subtitleFilter()));
+
+    requestFile(QStringLiteral("OpenFile"), tr("Open Subtitles"), options, Action::OpenSubtitles);
 }
 
 void PortalFilePicker::saveImage(const QUrl &suggestedUrl) {
@@ -257,6 +292,8 @@ void PortalFilePicker::handleResponse(uint response, const QVariantMap &results)
         for (const QString &uri : uris)
             urls << QUrl(uri);
         emit openSelected(urls);
+    } else if (action == Action::OpenSubtitles) {
+        emit subtitlesSelected(QUrl(uris.first()));
     } else if (action == Action::Save) {
         emit saveSelected(QUrl(uris.first()));
     }

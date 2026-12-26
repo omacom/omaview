@@ -16,6 +16,7 @@ public:
     ~PortalFilePicker() override;
 
     void openMedia() override;
+    void openSubtitles(const QString &folder) override;
     void saveImage(const QUrl &suggestedUrl) override;
 
 private slots:
@@ -25,6 +26,7 @@ private:
     enum class Action {
         None,
         Open,
+        OpenSubtitles,
         Save
     };
 

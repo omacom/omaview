@@ -17,11 +17,6 @@ namespace subtitles {
 
 namespace {
 
-const QStringList &extensions() {
-    static const QStringList list{"srt", "vtt", "ass", "ssa", "sub", "smi", "sami"};
-    return list;
-}
-
 qint64 timestamp(const QString &text) {
     // hh:mm:ss.mmm or mm:ss.mmm
     const QStringList parts = text.trimmed().split(':');
@@ -38,29 +33,53 @@ qint64 timestamp(const QString &text) {
 
 }  // namespace
 
+const QStringList &extensions() {
+    static const QStringList list{"srt", "vtt", "ass", "ssa", "sub", "smi", "sami"};
+    return list;
+}
+
+bool isSubtitleFile(const QString &path) {
+    return extensions().contains(QFileInfo(path).suffix().toLower());
+}
+
+Sidecar sidecarForPath(const QString &path, const QString &videoPath) {
+    const QFileInfo entry(path);
+    Sidecar sidecar;
+    sidecar.path = entry.absoluteFilePath();
+    const QString name = entry.completeBaseName();
+    const QString base = videoPath.isEmpty() ? QString() : QFileInfo(videoPath).completeBaseName();
+    if (!base.isEmpty() && name.startsWith(base + '.', Qt::CaseInsensitive)) {
+        const QString middle = name.mid(base.size() + 1);  // "en", "eng", "English", "en.forced"
+        const QString first = middle.section('.', 0, 0);
+        if (!first.isEmpty()) {
+            if (first.size() <= 3 && !probe::languageName(first).isEmpty())
+                sidecar.language = first.toLower();
+            sidecar.label = !sidecar.language.isEmpty() ? probe::languageName(sidecar.language) : middle;
+        }
+    } else if (base.isEmpty() || name.compare(base, Qt::CaseInsensitive) != 0) {
+        const QString tail = name.section('.', -1);
+        if (tail.size() >= 2 && tail.size() <= 3 && !probe::languageName(tail).isEmpty()) {
+            sidecar.language = tail.toLower();
+            sidecar.label = probe::languageName(sidecar.language);
+        }
+    }
+    if (sidecar.label.isEmpty())
+        sidecar.label = entry.fileName();
+    return sidecar;
+}
+
 QList<Sidecar> find(const QString &videoPath) {
     const QFileInfo video(videoPath);
     const QString base = video.completeBaseName();
     QList<Sidecar> found;
     const QFileInfoList entries = video.dir().entryInfoList(QDir::Files | QDir::Readable);
     for (const QFileInfo &entry : entries) {
-        if (!extensions().contains(entry.suffix().toLower()))
+        if (!isSubtitleFile(entry.fileName()))
             continue;
         const QString name = entry.completeBaseName();
         if (name.compare(base, Qt::CaseInsensitive) != 0 && !name.startsWith(base + '.', Qt::CaseInsensitive))
             continue;
-        Sidecar sidecar;
-        sidecar.path = entry.absoluteFilePath();
-        const QString middle = name.mid(base.size() + 1);  // "en", "eng", "English", "en.forced"
-        const QString first = middle.section('.', 0, 0);
-        if (!first.isEmpty()) {
-            if (!probe::languageName(first).isEmpty() && first.size() <= 3)
-                sidecar.language = first.toLower();
-            sidecar.label = !sidecar.language.isEmpty() ? probe::languageName(sidecar.language) : middle;
-        }
-        if (sidecar.label.isEmpty())
-            sidecar.label = entry.fileName();
-        found << sidecar;
+        found << sidecarForPath(entry.absoluteFilePath(), videoPath);
     }
     QCollator collator;
     collator.setNumericMode(true);
