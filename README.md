@@ -20,7 +20,7 @@ I shows what's in the file: the streams and chapters of a video, or what the cam
 
 ![The info card: what the camera wrote](screenshots/picture-info.jpg)
 
-Pictures are decoded by Qt's image plugins, off the main thread: JPEG, PNG, WebP, GIF and animated WebP, TIFF, BMP and SVG, and HEIC, AVIF and JPEG XL when `kimageformats` is installed. They're turned upright by their EXIF orientation, and the info card shows what the camera wrote. Opening a picture never starts the video engine, so it's up at once.
+Pictures are decoded by Qt's image plugins, off the main thread: JPEG, PNG, WebP, GIF and animated WebP, TIFF, BMP and SVG, and HEIC, AVIF and JPEG XL (through `kimageformats` when installed, or `ffmpeg` 7.1+ otherwise; transparency in HEIC/AVIF requires `kimageformats`). They're turned upright by their EXIF orientation, and the info card shows what the camera wrote. Opening a picture never starts the video engine, so it's up at once.
 
 Videos play through ffmpeg: Qt Multimedia's FFmpeg backend decodes, on the GPU where it can, and the `ffmpeg` and `ffprobe` tools read chapters and track details, make the scrub previews, read subtitles, and grab exact frames.
 
@@ -102,7 +102,7 @@ Omaview speaks the language picked under Omarchy's Setup > Language, follows the
 ## Requirements
 
 - Qt 6 with Multimedia: `qt6-base`, `qt6-declarative`, `qt6-multimedia` and `qt6-multimedia-ffmpeg`, `qt6-svg`, `qt6-wayland`
-- `qt6-imageformats` for WebP and TIFF, and `kimageformats` for HEIC, AVIF and JPEG XL
+- `qt6-imageformats` for WebP and TIFF, and `kimageformats` (optional, for native plugins) for HEIC, AVIF and JPEG XL
 - `cups` for printing (`lp`), optional
 - `ffmpeg`, for `ffprobe` and `ffmpeg`
 - `wl-clipboard`, so a copied frame outlives Omaview

@@ -19,6 +19,7 @@
 #include "backend.h"
 #include "filepicker.h"
 #include "inhibit.h"
+#include "picture.h"
 #include "theme.h"
 #include "fixtures.h"
 #include "thumbnails.h"
@@ -104,6 +105,7 @@ class UiTests : public QObject {
         w->engine->rootContext()->setContextProperty("backend", w->backend.get());
         w->engine->rootContext()->setContextProperty("idle", w->idle.get());
         w->engine->addImageProvider("thumbnail", new ThumbnailProvider);
+        w->engine->addImageProvider("picture", new PictureProvider);
         w->engine->load(QUrl("qrc:/Main.qml"));
         if (w->engine->rootObjects().isEmpty())
             return w;
@@ -773,6 +775,30 @@ private slots:
         auto *error = find<QQuickItem>(w.get(), "error");
         QTRY_VERIFY(error->isVisible());
         shot(w.get(), "6-error");
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
+    void showsAHeicPhotoAsAPicture() {
+        QTemporaryDir dir;
+        // Include space and '#' to verify URL percent-encoding through PictureProvider.
+        const QString heic = dir.filePath("IMG #1.HEIC");
+        QVERIFY(fixtures::heicGrid(dir.path(), heic));
+
+        auto w = open(m_dir.filePath("heic"));
+        QVERIFY(w->window);
+        w->window->resize(960, 540);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({heic});
+        QVERIFY(w->backend->isPicture());
+        QVERIFY(!w->backend->playerReady());
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QVERIFY(view);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 15000);
+        QCOMPARE(w->backend->error(), QString());
+        QVERIFY(!w->backend->playerReady());
+        QCOMPARE(view->property("naturalWidth").toReal(), 100.0);
+        QCOMPARE(view->property("naturalHeight").toReal(), 120.0);
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }

@@ -172,6 +172,250 @@ QByteArray chunk(QFile &file, bool webp) {
     return {};
 }
 
+// The TIFF structure in an ISOBMFF still image (HEIC/HEIF/AVIF): the "Exif"
+// item in the top-level meta box's iinf/iloc tables, read by seeking past
+// other boxes (including mdat) rather than reading pixel data.
+QByteArray fromIsobmff(QFile &file) {
+    auto be16 = [](const QByteArray &b, qsizetype at) -> quint16 {
+        const auto *p = reinterpret_cast<const uchar *>(b.constData() + at);
+        return quint16(p[0] << 8 | p[1]);
+    };
+    auto be32 = [](const QByteArray &b, qsizetype at) -> quint32 {
+        const auto *p = reinterpret_cast<const uchar *>(b.constData() + at);
+        return quint32(p[0]) << 24 | quint32(p[1]) << 16 | quint32(p[2]) << 8 | p[3];
+    };
+    auto be64 = [](const QByteArray &b, qsizetype at) -> quint64 {
+        const auto *p = reinterpret_cast<const uchar *>(b.constData() + at);
+        quint64 v = 0;
+        for (int i = 0; i < 8; ++i)
+            v = (v << 8) | p[i];
+        return v;
+    };
+    auto readUint = [&](const QByteArray &b, qsizetype &pos, int width, quint64 *out) -> bool {
+        if (width == 0) {
+            *out = 0;
+            return true;
+        }
+        if ((width != 4 && width != 8) || pos > b.size() - width)
+            return false;
+        *out = width == 4 ? be32(b, pos) : be64(b, pos);
+        pos += width;
+        return true;
+    };
+
+    const qint64 end = file.size();
+    qint64 at = 0;
+    while (at + 8 <= end && file.seek(at)) {
+        const QByteArray header = file.read(8);
+        if (header.size() < 8)
+            break;
+        const quint32 size32 = be32(header, 0);
+        const QByteArray type = header.mid(4, 4);
+        qint64 headerSize = 8;
+        qint64 boxSize = size32;
+        if (size32 == 1) {
+            const QByteArray ext = file.read(8);
+            if (ext.size() < 8)
+                break;
+            const quint64 large = be64(ext, 0);
+            if (large > quint64(end - at))
+                break;
+            boxSize = qint64(large);
+            headerSize = 16;
+        } else if (size32 == 0) {
+            boxSize = end - at;
+        }
+        if (boxSize < headerSize || boxSize > end - at)
+            break;
+        if (type != "meta") {
+            at += boxSize;
+            continue;
+        }
+        const qint64 metaPayloadStart = at + headerSize;
+        const qint64 metaPayloadSize = boxSize - headerSize;
+        if (metaPayloadSize < 12 || metaPayloadSize > 4 * 1024 * 1024)
+            return {};
+        const QByteArray meta = file.read(metaPayloadSize);
+        if (meta.size() < metaPayloadSize)
+            return {};
+
+        // meta is a FullBox (4-byte version/flags) followed by child boxes.
+        QByteArray iinf, iloc;
+        qint64 idatFileOffset = 0, idatSize = 0;
+        bool hasIdat = false;
+        qsizetype pos = 4;
+        while (pos + 8 <= meta.size()) {
+            const quint32 childSize32 = be32(meta, pos);
+            const QByteArray childType = meta.mid(pos + 4, 4);
+            qsizetype childHeader = 8;
+            quint64 childSize = childSize32;
+            if (childSize32 == 1) {
+                if (pos + 16 > meta.size())
+                    break;
+                childSize = be64(meta, pos + 8);
+                childHeader = 16;
+            } else if (childSize32 == 0) {
+                childSize = quint64(meta.size() - pos);
+            }
+            if (childSize < quint64(childHeader) || childSize > quint64(meta.size() - pos))
+                break;
+            const qsizetype bodyAt = pos + childHeader;
+            const qsizetype bodyLen = qsizetype(childSize) - childHeader;
+            if (childType == "iinf")
+                iinf = meta.mid(bodyAt, bodyLen);
+            else if (childType == "iloc")
+                iloc = meta.mid(bodyAt, bodyLen);
+            else if (childType == "idat") {
+                idatFileOffset = metaPayloadStart + bodyAt;
+                idatSize = bodyLen;
+                hasIdat = true;
+            }
+            pos += qsizetype(childSize);
+        }
+        if (iinf.size() < 6 || iloc.size() < 8)
+            return {};
+
+        // Find the Exif item's ID in iinf's infe boxes.
+        const uchar iinfVersion = uchar(iinf[0]);
+        qsizetype iinfPos = 4;
+        quint32 entryCount = 0;
+        if (iinfVersion == 0) {
+            if (iinfPos + 2 > iinf.size())
+                return {};
+            entryCount = be16(iinf, iinfPos);
+            iinfPos += 2;
+        } else {
+            if (iinfPos + 4 > iinf.size())
+                return {};
+            entryCount = be32(iinf, iinfPos);
+            iinfPos += 4;
+        }
+        quint32 exifItemId = 0;
+        bool hasExifId = false;
+        for (quint32 i = 0; i < entryCount && iinfPos + 8 <= iinf.size(); ++i) {
+            const quint32 infeSize = be32(iinf, iinfPos);
+            const QByteArray infeType = iinf.mid(iinfPos + 4, 4);
+            if (infeSize < 8 || infeSize > quint32(iinf.size() - iinfPos))
+                break;
+            if (infeType == "infe" && infeSize >= 12) {
+                const uchar ver = uchar(iinf[iinfPos + 8]);
+                if (ver == 2 && infeSize >= 20 && iinf.mid(iinfPos + 16, 4) == "Exif") {
+                    exifItemId = be16(iinf, iinfPos + 12);
+                    hasExifId = true;
+                    break;
+                }
+                if (ver == 3 && infeSize >= 22 && iinf.mid(iinfPos + 18, 4) == "Exif") {
+                    exifItemId = be32(iinf, iinfPos + 12);
+                    hasExifId = true;
+                    break;
+                }
+            }
+            iinfPos += qsizetype(infeSize);
+        }
+        if (!hasExifId)
+            return {};
+
+        // Locate the Exif item's extents in iloc.
+        const uchar ilocVersion = uchar(iloc[0]);
+        if (ilocVersion > 2)
+            return {};
+        const int offsetSize = (uchar(iloc[4]) >> 4) & 0xF;
+        const int lengthSize = uchar(iloc[4]) & 0xF;
+        const int baseOffsetSize = (uchar(iloc[5]) >> 4) & 0xF;
+        const int indexSize = ilocVersion >= 1 ? (uchar(iloc[5]) & 0xF) : 0;
+        qsizetype ilocPos = 6;
+        quint32 itemCount = 0;
+        if (ilocVersion < 2) {
+            if (ilocPos + 2 > iloc.size())
+                return {};
+            itemCount = be16(iloc, ilocPos);
+            ilocPos += 2;
+        } else {
+            if (ilocPos + 4 > iloc.size())
+                return {};
+            itemCount = be32(iloc, ilocPos);
+            ilocPos += 4;
+        }
+        for (quint32 i = 0; i < itemCount && ilocPos < iloc.size(); ++i) {
+            quint32 itemId = 0;
+            if (ilocVersion < 2) {
+                if (ilocPos + 2 > iloc.size())
+                    return {};
+                itemId = be16(iloc, ilocPos);
+                ilocPos += 2;
+            } else {
+                if (ilocPos + 4 > iloc.size())
+                    return {};
+                itemId = be32(iloc, ilocPos);
+                ilocPos += 4;
+            }
+            quint16 constructionMethod = 0;
+            if (ilocVersion >= 1) {
+                if (ilocPos + 2 > iloc.size())
+                    return {};
+                constructionMethod = be16(iloc, ilocPos) & 0xF;
+                ilocPos += 2;
+            }
+            if (ilocPos + 2 > iloc.size())
+                return {};
+            const quint16 dataRefIndex = be16(iloc, ilocPos);
+            ilocPos += 2;
+            quint64 baseOffset = 0;
+            if (!readUint(iloc, ilocPos, baseOffsetSize, &baseOffset))
+                return {};
+            if (ilocPos + 2 > iloc.size())
+                return {};
+            const quint16 extentCount = be16(iloc, ilocPos);
+            ilocPos += 2;
+            if (itemId != exifItemId) {
+                const quint64 stride = quint64(indexSize) + quint64(offsetSize) + quint64(lengthSize);
+                const quint64 skip = stride * extentCount;
+                if (skip > quint64(iloc.size() - ilocPos))
+                    return {};
+                ilocPos += qsizetype(skip);
+                continue;
+            }
+            if (dataRefIndex != 0 || (constructionMethod != 0 && constructionMethod != 1) || extentCount == 0)
+                return {};
+            QByteArray payload;
+            for (quint16 e = 0; e < extentCount; ++e) {
+                quint64 ignoredIndex = 0, extentOffset = 0, extentLength = 0;
+                if ((ilocVersion >= 1 && !readUint(iloc, ilocPos, indexSize, &ignoredIndex))
+                    || !readUint(iloc, ilocPos, offsetSize, &extentOffset)
+                    || !readUint(iloc, ilocPos, lengthSize, &extentLength))
+                    return {};
+                if (extentLength == 0 || extentLength > quint64(1024 * 1024 - payload.size()))
+                    return {};
+                if (baseOffset > std::numeric_limits<quint64>::max() - extentOffset)
+                    return {};
+                const quint64 offset = baseOffset + extentOffset;
+                quint64 fileOffset = offset;
+                if (constructionMethod == 1) {
+                    if (!hasIdat || offset > quint64(idatSize) || extentLength > quint64(idatSize) - offset)
+                        return {};
+                    fileOffset = quint64(idatFileOffset) + offset;
+                }
+                if (fileOffset > quint64(end) || extentLength > quint64(end) - fileOffset)
+                    return {};
+                if (!file.seek(qint64(fileOffset)))
+                    return {};
+                const QByteArray piece = file.read(qint64(extentLength));
+                if (piece.size() != qsizetype(extentLength))
+                    return {};
+                payload.append(piece);
+            }
+            if (payload.size() < 4)
+                return {};
+            const quint32 tiffOffset = be32(payload, 0);
+            if (quint64(4) + tiffOffset >= quint64(payload.size()))
+                return {};
+            return payload.mid(qsizetype(4 + tiffOffset));
+        }
+        return {};
+    }
+    return {};
+}
+
 }  // namespace
 
 bool Tags::empty() const {
@@ -229,6 +473,8 @@ Tags read(const QString &path) {
         return parse(chunk(file, false));
     if (head.startsWith("RIFF") && head.mid(8, 4) == "WEBP")
         return parse(chunk(file, true));
+    if (head.size() >= 12 && head.mid(4, 4) == "ftyp")
+        return parse(fromIsobmff(file));
     if (head.startsWith("II*") || head.startsWith(QByteArray("MM\0*", 4)))
         return parse(file.read(1024 * 1024));
     return {};

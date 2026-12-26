@@ -268,6 +268,11 @@ QUrl Backend::pictureSource() const {
     // in plain words rather than handed to the window to fail on.
     if (!m_picture || m_problem != Problem::None || (m_source.isLocalFile() && m_pictureInfo.format.isEmpty()))
         return {};
+    if (m_pictureInfo.external && m_source.isLocalFile()) {
+        const QString path = m_source.toLocalFile();
+        return QUrl::fromEncoded("image://picture/" + QByteArray::number(m_revision) + "-"
+                                 + fileStamp(path).toLatin1() + "/" + QUrl::toPercentEncoding(path));
+    }
     // A fragment of its own makes Qt Quick read a changed file again rather
     // than show the copy it cached; a local file is read without it.
     QUrl url = m_source;
@@ -669,10 +674,11 @@ void Backend::readPicture() {
     const QString path = filePath();
     const quint64 generation = m_generation;
     const int revision = m_revision;
+    const auto cancelled = m_cancel;
     QPointer<Backend> self(this);
-    (void)QtConcurrent::run([self, path, generation, revision] {
+    (void)QtConcurrent::run([self, path, generation, revision, cancelled] {
         QEventLoopLocker keepRunning;
-        const picture::Info info = picture::read(path);
+        const picture::Info info = picture::read(path, cancelled.get());
         QMetaObject::invokeMethod(qApp, [self, info, generation, revision] {
             if (self)
                 self->onPictureRead(info, generation, revision);
@@ -1559,12 +1565,13 @@ void Backend::print() {
     // picture prints as it shows, from a copy that goes once lp has queued it.
     const QString path = m_source.toLocalFile(), name = fileName();
     const int rotation = m_rotation;
+    const bool convert = rotation != 0 || m_pictureInfo.external;
     QPointer<Backend> self(this);
-    (void)QtConcurrent::run([self, lp, path, name, rotation] {
+    (void)QtConcurrent::run([self, lp, path, name, rotation, convert] {
         QEventLoopLocker keepRunning;
         QString file = path, message;
         QTemporaryFile turned(QDir::tempPath() + "/omaview-print-XXXXXX.png");
-        if (rotation != 0) {
+        if (convert) {
             const QImage image = picture::load(path, rotation, &message);
             if (image.isNull() || !turned.open() || !image.save(&turned, "PNG"))
                 file.clear();

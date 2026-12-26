@@ -2,6 +2,7 @@
 
 import json
 import os
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -83,6 +84,109 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("Size      64x48", result.stdout)
         # A picture has no frames to take.
         result = run("frame", picture, "-o", os.path.join(self.home, "x.png"), home=self.home)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is a picture", result.stderr)
+
+    def test_info_of_a_heic_picture(self):
+        def box(btype, data):
+            return struct.pack(">I", 8 + len(data)) + btype + data
+
+        def fullbox(btype, ver, flags, data):
+            return box(btype, struct.pack(">I", (ver << 24) | flags) + data)
+
+        def find_box(buf, target, start=0, end=None):
+            end = len(buf) if end is None else end
+            pos = start
+            while pos + 8 <= end:
+                sz = struct.unpack(">I", buf[pos:pos + 4])[0]
+                if sz < 8 or pos + sz > end:
+                    break
+                if buf[pos + 4:pos + 8] == target:
+                    return buf[pos + 8:pos + sz], buf[pos:pos + sz]
+                pos += sz
+            raise AssertionError(f"missing {target}")
+
+        def encode_tile(color, w, h, name):
+            mp4 = os.path.join(self.home, name + ".mp4")
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s={w}x{h}:d=0.04",
+                "-frames:v", "1", "-c:v", "libx265", "-pix_fmt", "yuv420p", "-x265-params", "log-level=error", mp4
+            ], check=True)
+            with open(mp4, "rb") as f:
+                raw = f.read()
+            moov, _ = find_box(raw, b"moov")
+            trak, _ = find_box(moov, b"trak")
+            mdia, _ = find_box(trak, b"mdia")
+            minf, _ = find_box(mdia, b"minf")
+            stbl, _ = find_box(minf, b"stbl")
+            stsd, _ = find_box(stbl, b"stsd")
+            entry_sz = struct.unpack(">I", stsd[8:12])[0]
+            _, hvcc = find_box(stsd, b"hvcC", 8 + 86, 8 + entry_sz)
+            stsz, _ = find_box(stbl, b"stsz")
+            ssz = struct.unpack(">I", stsz[4:8])[0] or struct.unpack(">I", stsz[12:16])[0]
+            stco, _ = find_box(stbl, b"stco")
+            soff = struct.unpack(">I", stco[8:12])[0]
+            return hvcc, raw[soff:soff + ssz]
+
+        thumb = encode_tile("gray", 32, 24, "cli_thumb")
+        tiles = [encode_tile(c, 64, 64, f"cli_t{i}") for i, c in enumerate(["red", "green", "blue", "yellow"])]
+        ftyp = box(b"ftyp", b"heic" + struct.pack(">I", 0) + b"mif1heic")
+        hdlr = fullbox(b"hdlr", 0, 0, struct.pack(">I", 0) + b"pict" + b"\0" * 13)
+        pitm = fullbox(b"pitm", 0, 0, struct.pack(">H", 6))
+        infe = b"".join(fullbox(b"infe", 2, 1, struct.pack(">HH", i, 0) + b"hvc1\0") for i in range(1, 6))
+        infe += fullbox(b"infe", 2, 0, struct.pack(">HH", 6, 0) + b"grid\0")
+        iinf = fullbox(b"iinf", 0, 0, struct.pack(">H", 6) + infe)
+        iref = fullbox(b"iref", 0, 0, box(b"thmb", struct.pack(">HHH", 1, 1, 6))
+                       + box(b"dimg", struct.pack(">HHHHHH", 6, 4, 2, 3, 4, 5)))
+        ipco = box(b"ipco", b"".join([
+            thumb[0], fullbox(b"ispe", 0, 0, struct.pack(">II", 32, 24)),
+            *[t[0] for t in tiles],
+            fullbox(b"ispe", 0, 0, struct.pack(">II", 64, 64)),
+            fullbox(b"ispe", 0, 0, struct.pack(">II", 120, 100)),
+            box(b"irot", b"\x01"),
+        ]))
+        ipma_entries = [
+            struct.pack(">HBBB", 1, 2, 0x81, 0x02),
+            struct.pack(">HBBB", 2, 2, 0x83, 0x07),
+            struct.pack(">HBBB", 3, 2, 0x84, 0x07),
+            struct.pack(">HBBB", 4, 2, 0x85, 0x07),
+            struct.pack(">HBBB", 5, 2, 0x86, 0x07),
+            struct.pack(">HBBB", 6, 2, 0x08, 0x89),
+        ]
+        iprp = box(b"iprp", ipco + fullbox(b"ipma", 0, 0, struct.pack(">I", 6) + b"".join(ipma_entries)))
+        grid = struct.pack(">BBBBHH", 0, 0, 1, 1, 120, 100)
+        idat = box(b"idat", grid)
+        items = [(1, 0, thumb[1]), *[(i + 2, 0, t[1]) for i, t in enumerate(tiles)], (6, 1, grid)]
+
+        def assemble(mdat_off):
+            body = struct.pack(">BBH", 0x44, 0x00, len(items))
+            cur, chunks = mdat_off, []
+            for iid, cm, data in items:
+                off = 0 if cm == 1 else cur
+                if cm == 0:
+                    cur += len(data)
+                    chunks.append(data)
+                body += struct.pack(">HHHHII", iid, cm, 0, 1, off, len(data))
+            meta = fullbox(b"meta", 0, 0, hdlr + pitm + iinf + iref + iprp + fullbox(b"iloc", 1, 0, body) + idat)
+            return ftyp + meta + box(b"mdat", b"".join(chunks)), len(ftyp) + len(meta) + 8
+
+        _, mdat_off = assemble(0)
+        heic_bytes, _ = assemble(mdat_off)
+        heic = os.path.join(self.home, "IMG_0001.HEIC")
+        with open(heic, "wb") as f:
+            f.write(heic_bytes)
+
+        result = run("info", heic, "--json", home=self.home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual((info["type"], info["format"], info["width"], info["height"]), ("picture", "HEIF", 100, 120))
+        self.assertFalse(info["animated"])
+        result = run("info", heic, home=self.home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Format    HEIF", result.stdout)
+        self.assertIn("Size      100x120", result.stdout)
+        self.assertNotIn("QuickTime", result.stdout)
+        result = run("frame", heic, "-o", os.path.join(self.home, "x.png"), home=self.home)
         self.assertEqual(result.returncode, 1)
         self.assertIn("is a picture", result.stderr)
 

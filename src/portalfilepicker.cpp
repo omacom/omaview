@@ -73,8 +73,9 @@ void registerPortalFilterTypes() {
 PortalFileFilter mediaFilter() {
     PortalFilterRules rules{{1, QStringLiteral("image/*")}, {1, QStringLiteral("video/*")},
                             {1, QStringLiteral("audio/*")}};
-    for (const char *extension : {"jpg", "jpeg", "png", "webp", "gif", "mkv", "mp4", "m4v", "mov", "webm", "avi",
-                                  "mpg", "mpeg", "ts", "m2ts", "ogv", "mp3", "flac", "ogg", "opus", "m4a", "wav"})
+    for (const char *extension : {"jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "hif", "avif", "jxl",
+                                  "mkv", "mp4", "m4v", "mov", "webm", "avi", "mpg", "mpeg", "ts", "m2ts",
+                                  "ogv", "mp3", "flac", "ogg", "opus", "m4a", "wav"})
         rules.append({0, QStringLiteral("*.") + QLatin1String(extension)});
     return {Texts::tr("Pictures, videos and music"), rules};
 }
