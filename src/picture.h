@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColorSpace>
 #include <QImage>
 #include <QJsonObject>
 #include <QSize>
@@ -34,5 +35,22 @@ Info read(const QString &path);
 // The whole picture as it is shown, turned upright by its EXIF orientation
 // and then by a further quarter turns clockwise (90, 180, 270).
 QImage load(const QString &path, int rotation = 0, QString *error = nullptr);
+
+// Reads a PNG 3rd Edition cICP chunk (before IDAT) into a QColorSpace, since
+// Qt's PNG reader does not parse cICP yet. Returns an invalid QColorSpace for
+// non-PNG files or when no supported full-range RGB cICP chunk is present.
+QColorSpace pngCicpColorSpace(const QString &path);
+
+// The image's effective color space: PNG cICP when present (per PNG 3rd Ed.
+// precedence), otherwise the color space decoded by Qt's image plugin.
+QColorSpace colorSpaceFor(const QImage &image, const QString &path);
+
+// True when a valid color space uses primaries wider than sRGB.
+bool isWideGamut(const QColorSpace &space);
+
+// Converts a decoded picture to the target display color space, assuming sRGB
+// for untagged images and leaving matching images untouched without copying.
+QImage toDisplayColorSpace(QImage image, const QString &path, const QColorSpace &target,
+                           QColorSpace *sourceSpace = nullptr);
 
 }  // namespace picture
