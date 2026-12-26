@@ -29,6 +29,7 @@
 #include "fixtures.h"
 #include "frames.h"
 #include "mpris.h"
+#include "omalift.h"
 #include "picture.h"
 #include "playlist.h"
 #include "positions.h"
@@ -666,6 +667,92 @@ private slots:
     }
 
     // The command line
+
+    // Each way omalift can answer, through the stand-in (tests/omalift_standin.cpp).
+    void omaliftsAnswersAreChecked() {
+        QTemporaryDir control;
+        qputenv("OMAVIEW_TEST_LIFT", control.path().toUtf8());
+        const auto set = [&](const char *name, const QByteArray &contents) {
+            QFile file(control.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(contents);
+        };
+        const QString program = OMALIFT_STANDIN;
+        QCOMPARE(omalift::unavailable(program), QString());
+        set("check", "The MobileSAM model isn't installed.");
+        QCOMPARE(omalift::unavailable(program), QString("The MobileSAM model isn't installed."));
+        set("check", "old");
+        QCOMPARE(omalift::unavailable(program), QString("too old: it has no --check"));
+        QCOMPARE(omalift::unavailable(control.filePath("nowhere")), QString("not installed"));
+
+        const QString photo = control.filePath("photo.png");
+        QImage picture(640, 400, QImage::Format_RGB32);
+        picture.fill(Qt::gray);
+        QVERIFY(picture.save(photo));
+        const QString reading = control.filePath("photo.reading");
+        const omalift::Run read = omalift::run(program, {photo, "--save-reading", reading}, {}, 10000);
+        QVERIFY(read.finished && read.exitCode == 0 && !omalift::failure(read));
+        const auto lift = [&](const QByteArray &mode, int timeoutMs = 10000) {
+            set("mode", mode);
+            return omalift::lift(program, photo, reading, picture.size(), QPointF(320, 200), {}, timeoutMs);
+        };
+        omalift::Answer answer = lift("");
+        QCOMPARE(answer.outcome, omalift::Answer::Lifted);
+        QCOMPARE(answer.cut.mask.size(), answer.cut.bounds.size());
+        QVERIFY(answer.cut.bounds.contains(QPoint(320, 200)));
+        QCOMPARE(answer.cut.outline.size(), 1);
+        answer = lift("background");
+        QCOMPARE(answer.outcome, omalift::Answer::Nothing);
+        QCOMPARE(answer.failure.detail, QString("Nothing stands out there."));
+        // A press on the very corner is asked for inside the picture: two
+        // decimals would round it up to the picture's size.
+        set("mode", "");
+        (void)omalift::lift(program, photo, reading, picture.size(), QPointF(639.999, 399.999), {}, 10000);
+        QFile asked(control.filePath("log"));
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        QVERIFY2(asked.readAll().trimmed().endsWith("lift 639.99 399.99"), "the corner was asked for outside");
+        // Its own last word, kept for the log.
+        answer = lift("fail");
+        QCOMPARE(answer.outcome, omalift::Answer::Failed);
+        QCOMPARE(answer.failure.why, omalift::Why::Refused);
+        QCOMPARE(answer.failure.detail, QString("The stand-in failed."));
+        QCOMPARE(lift("crash").failure.why, omalift::Why::Crashed);
+        QCOMPARE(lift("garbage").failure.why, omalift::Why::Unreadable);
+        QCOMPARE(lift("wrongsize").failure.why, omalift::Why::Unreadable);
+        QElapsedTimer clock;
+        clock.start();
+        QCOMPARE(lift("hang", 500).failure.why, omalift::Why::TimedOut);
+        QVERIFY(clock.elapsed() < 3000);
+        // Stopped, it's killed at once and says nothing.
+        set("mode", "hang");
+        std::atomic_bool stop{false};
+        QTimer::singleShot(200, [&] { stop = true; });
+        clock.restart();
+        answer = omalift::lift(program, photo, reading, picture.size(), QPointF(320, 200), [&] {
+            QCoreApplication::processEvents();
+            return stop.load();
+        }, 30000);
+        QCOMPARE(answer.outcome, omalift::Answer::Cancelled);
+        QVERIFY(clock.elapsed() < 3000);
+        // A reading of another picture isn't one.
+        const QString other = control.filePath("other.png");
+        QVERIFY(picture.save(other));
+        set("mode", "");
+        answer = omalift::lift(program, other, reading, picture.size(), QPointF(320, 200), {}, 10000);
+        QCOMPARE(answer.failure.detail, QString("That reading isn't of this picture."));
+        QCOMPARE(omalift::failure(omalift::run(control.filePath("nowhere"), {}, {}, 1000)).why,
+                 omalift::Why::NotStarted);
+        // A long answer is read whole; a run that writes without end, on
+        // standard error too, is stopped.
+        set("mode", "longedge");
+        answer = omalift::lift(program, photo, reading, picture.size(), QPointF(320, 200), {}, 10000);
+        QCOMPARE(answer.outcome, omalift::Answer::Lifted);
+        QCOMPARE(answer.cut.outline.value(0).size(), 40000);
+        clock.restart();
+        const omalift::Run noisy = omalift::run("/bin/sh", {"-c", "yes >&2"}, {}, 10000);
+        QVERIFY(noisy.tooLarge);
+        QVERIFY(clock.elapsed() < 5000);
+    }
 
     void timesParse() {
         QCOMPARE(parseTime("90"), 90.0);

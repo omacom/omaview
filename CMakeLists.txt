@@ -45,13 +45,21 @@ target_link_libraries(omaview PRIVATE omaview_core)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
+# Lifting runs omalift; the tests run a stand-in for it instead.
+add_executable(omalift_standin tests/omalift_standin.cpp)
+target_link_libraries(omalift_standin PRIVATE Qt6::Gui)
+
 add_executable(omaview_tests tests/omaview_tests.cpp src/resources.qrc)
 target_link_libraries(omaview_tests PRIVATE omaview_core Qt6::Test)
+target_compile_definitions(omaview_tests PRIVATE OMALIFT_STANDIN="$<TARGET_FILE:omalift_standin>")
+add_dependencies(omaview_tests omalift_standin)
 add_test(NAME omaview_tests COMMAND omaview_tests)
 set_tests_properties(omaview_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 add_executable(ui_tests tests/ui_tests.cpp src/resources.qrc)
 target_link_libraries(ui_tests PRIVATE omaview_core Qt6::Test)
+target_compile_definitions(ui_tests PRIVATE OMALIFT_STANDIN="$<TARGET_FILE:omalift_standin>")
+add_dependencies(ui_tests omalift_standin)
 add_test(NAME ui_tests COMMAND ui_tests)
 set_tests_properties(ui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

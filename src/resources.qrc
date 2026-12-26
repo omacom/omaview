@@ -5,6 +5,8 @@
         <file alias="ControlButton.qml">ControlButton.qml</file>
         <file alias="Timeline.qml">Timeline.qml</file>
         <file alias="PictureView.qml">PictureView.qml</file>
+        <file alias="LiftLayer.qml">LiftLayer.qml</file>
+        <file alias="LiftPill.qml">LiftPill.qml</file>
         <file alias="MediaGrid.qml">MediaGrid.qml</file>
         <file alias="checker.svg">checker.svg</file>
         <file alias="Icon.qml">Icon.qml</file>

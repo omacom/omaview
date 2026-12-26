@@ -132,6 +132,8 @@ src/probe.{h,cpp}         ffprobe: streams, chapters, title, as plain structs
 src/picture.{h,cpp}       a picture's header: format, size upright, frames, transparency
 src/exif.{h,cpp}          the camera's EXIF from JPEG, PNG, WebP and TIFF
 src/frames.{h,cpp}        ffmpeg: exact frames, the scrub strip and its cache
+src/omalift.{h,cpp}       running omalift: --check, a reading, a lift, and what its answer means
+src/lift.{h,cpp}          the window's lift: one picture's reading, presses, the cutout, copy, save, edit
 src/subtitles.{h,cpp}     sidecar discovery, conversion through ffmpeg, a cue list
 src/playlist.{h,cpp}      the folder's playable files in natural order
 src/positions.{h,cpp}     resume positions and remembered choices, saved atomically
@@ -141,7 +143,9 @@ src/filepicker.h  src/portalfilepicker.{h,cpp}   from Omacut
 src/theme.{h,cpp}  src/translator.{h,cpp}        the shared templates
 src/texts.h               translated text for code outside a QObject
 src/Main.qml              the window: picture, display, keys
-src/PictureView.qml       a picture: fit, zoom, pan, turn
+src/PictureView.qml       a picture: fit, zoom, pan, turn, and the press that lifts its subject
+src/LiftLayer.qml         what's lifted: the light while it's read and as it lifts, the rise, the dim, the edge at rest
+src/LiftPill.qml          Save and Edit beside what's lifted
 src/ControlsOverlay.qml  src/ControlButton.qml  src/Timeline.qml  src/Icon.qml  src/Format.js
 src/i18n/<code>.json  src/skill.md  src/resources.qrc
 tests/omaview_tests.cpp  tests/ui_tests.cpp  tests/test_cli.py
@@ -160,13 +164,44 @@ The GUI is `omaview open [files…]`. These need no display, take `--json`, and 
 
 Anything more (converting, cutting, extracting audio) is ffmpeg's, which agents already know.
 
+## Lifting a subject
+
+Lifting is a viewing feature: it never changes the file, and what it makes goes to the clipboard, a saved PNG or Omasnap. The model is not Omaview's: [omalift](https://github.com/yamz8/omalift), a separate command, runs it, and Omaview runs omalift as it runs `ffprobe` and `wl-copy`, one process per step, off the GUI thread, so it links no model, a crash or hang in it is a failure, and stopping it is a kill (`omalift::run` checks every 50 ms). Without omalift on PATH, or with one whose `omalift --check` fails (no model, or too old to have `--check`), the window has no lifting at all: no button, help rows, long press, `L`, reading or notice. `--check` runs as the window starts, and again when the window comes to the front only while lifting is unavailable, so an omalift installed meanwhile is picked up. Why it is unavailable is logged under `omaview.lift`, never shown.
+
+| Step | Command | Answer |
+|---|---|---|
+| Can it lift | `omalift --check` | exit 0, or 3 and why |
+| Read the picture | `omalift <picture> --save-reading <file>` | the reading, a file in the window's own folder under `~/.cache/omaview/lift/<pid>-XXXXXX`, removed when another picture shows and with the folder when the window closes |
+| Lift at a point | `omalift <picture> --reading <file> --at X,Y --mask --json --outline -o -` | exit 0: a grey mask of the subject's box on stdout, the box and the edge as JSON on stderr; exit 1: nothing to lift there |
+| Lift what it is framed round | the same without `--at` | the same |
+
+An answer that doesn't hold (no PNG, a mask not the box's size, a box outside the picture, no JSON) is a failure, never a lift of something else. omalift's stderr is logged; the window says only which way it failed, in its own translated words.
+
+### What it does
+
+- **Lift.** A long press (half a second) or `L` at the pointer lifts the subject at that point. The lift button, and `L` with the pointer off the picture (the margin beside it, or out of the window), lift what the picture is framed round: omalift with no point, which finds a subject wherever it sits in the frame under omalift's own rules. On 27 crops of real photos with the subject well off the middle, a lift at the middle found it 4 times and one with no point 14 times (and lifted something 23 times against 8), so the button doesn't use the middle. A click or a pan lifts nothing and says nothing.
+- **Copy.** The cutout goes to the clipboard once, silently, as it lands; only a copy wl-copy didn't take says so. `Ctrl+C` copies it again and says so. Turning the picture doesn't copy it again.
+- **The effect** (`LiftLayer.qml`, loaded the first time something is lifted). While the picture is read, a soft patch of light breathes under the press, stepped ten times a second rather than every frame, so it doesn't take a core from omalift. Once omalift answers, a band of light runs out from the press across the subject alone over 450 ms, lighting its edge as it passes, and the subject rises over a soft shadow while the press holds. Let go, it settles, the rest of the picture dims (0.33 black), and a light travels round the subject's outer edge (4.4 s a lap). The controls step aside from the moment a lift is asked for (the long press, `L` or the button, never a click) until it is put back, fading with the dim.
+- **The pill** (`LiftPill.qml`, loaded the first time something is lifted). At rest, Save and Edit stand beside where the hand was: the press, or the pointer for `L`; the subject's middle for the button. Save opens a dialog of its own, titled Save Subject, and won't write over the picture itself; Edit writes the cutout as a PNG under `~/.cache/omaview/lift/kept/` (kept a day, since Omasnap may read it after the window has closed) and opens it in Omasnap. `Ctrl+S` and `E` do the same while something is lifted.
+- **Put back.** A click elsewhere or `Esc` fades it all back. Once the pointer has been on the subject or the pill, moving away from both (12 px round them) for 1.2 s lets it go by itself; lifted with the pointer elsewhere (the button, or `L`), it waits for the pointer to come near first. Never with the save dialog open.
+
+### Reading, and who pays for it
+
+`Lift` (C++) owns the state, Idle, Analysing or Lifted; `LiftLayer.qml` draws it.
+
+- **The press.** Nothing happens as the button goes down. At 150 ms of a press held still, a picture already read is lifted at the press point quietly, and one not read yet starts reading, so by the half-second long press there is less to wait for. A press that turns out to be a click or a pan kills what it started and keeps only a finished reading; it shows nothing and says nothing.
+- **Ahead.** Nothing is read ahead until something has been lifted in the window. From then on, a still picture on screen for two seconds is read by an omalift started at `SCHED_IDLE` (`QProcess::setChildProcessModifier`); stepping on kills it, so flipping through a folder reads only the picture stopped on. A press during it kills it and reads again at normal priority, since a process can't leave `SCHED_IDLE` without `CAP_SYS_NICE`.
+- **Memory.** One picture's reading, a file, is kept until another shows. The picture is decoded at full size only for the lift, after omalift has answered, and let go once the cutout is cut; the window keeps the cutout and a copy of the mask at most 1024 px across for the light.
+- **Leftovers.** A window's folder whose process is gone is removed by the next window to read: only directories named `<pid>-XXXXXX`, never symlinks, and never one whose process is alive. A pid is only meaningful in the same PID namespace, so a window in another namespace sharing `~/.cache` could see a live window's folder as stale; the folder is only a reading, which that window reads again.
+- **A user with omalift who never lifts** sees, on a still picture from a file, the lift button and three help rows; has `omalift --check` run as the window starts (and again each time the window comes to the front, only if a check has said it can't lift); and an `omalift --save-reading` started by any press held still for 150 ms and killed when it is let go. A half-second still press lifts, and `Esc` puts back what's lifted. Nothing else differs.
+
 ## Omarchy conventions
 
 All of the skill's conventions apply: the whole theme palette live through `Theme`, light themes included, though the picture's surround stays black whatever the theme, as every player's does; Hyprland's rounding as `theme.radius`; every string through `qsTr`, with `src/i18n/<code>.json` for Omarchy's 50 languages and right-to-left layout under the mirrored root, except the timeline, which runs left to right in every language as time does; portal dialogs only; `?` for the overlay; and problems reported in the window: a file ffmpeg cannot open, a codec without a decoder, a missing `ffprobe`, each says so in plain words rather than showing a black picture.
 
 ## Testing
 
-`bin/test` builds and runs the Qt Test binaries offscreen and the command line's Python tests against the built binary. It covers: probing generated fixtures (streams, languages, chapters); frame extraction at an exact time against expected pixels; the scrub strip and its cache invalidation when the file changes; sidecar discovery and conversion; the playlist's natural order and which files count as playable; resume positions (the five-minute and last-5% rules, keys by size and time, atomic writes); track choice by language; the catalogs; the CLI's exit codes and JSON; and the real `Main.qml` driven with keys against a fake player, failing on any QML warning.
+`bin/test` builds and runs the Qt Test binaries offscreen and the command line's Python tests against the built binary. It covers: probing generated fixtures (streams, languages, chapters); frame extraction at an exact time against expected pixels; the scrub strip and its cache invalidation when the file changes; sidecar discovery and conversion; the playlist's natural order and which files count as playable; resume positions (the five-minute and last-5% rules, keys by size and time, atomic writes); track choice by language; the catalogs; the CLI's exit codes and JSON; and the real `Main.qml` driven with keys against a fake player, failing on any QML warning. Lifting in the window runs a stand-in omalift (`tests/omalift_standin.cpp`, its behaviour set through files: fail, crash, hang, garbage, nothing there), so the real `Lift`, its processes, kills and files included, is tested without the model.
 
 The offscreen platform proves layout and behaviour, not decoding: hardware decoding, audio output, A/V sync, MPRIS with real media keys, the idle inhibitor, fullscreen, and how the picture looks on a real compositor are proved on a worker built from the Omarchy ISO, never on the coordinator's desktop.
 

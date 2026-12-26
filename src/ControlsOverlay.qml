@@ -54,6 +54,16 @@ Item {
             Layout.maximumWidth: overlay.width - 140
         }
         Item { Layout.fillWidth: true }
+        // Lifts the subject out of a picture, as a long press does.
+        ControlButton {
+            objectName: "liftButton"
+            visible: lift.liftable
+            subtle: true
+            icon: "lift"
+            label: qsTr("Lift the subject out of the picture")
+            shortcut: "L"
+            onClicked: overlay.picture.liftFramed()
+        }
         ControlButton {
             visible: backend.isPicture || backend.hasVideo
             subtle: true
