@@ -26,7 +26,7 @@ Videos play through ffmpeg: Qt Multimedia's FFmpeg backend decodes, on the GPU w
 
 ## Command line
 
-`omaview photo.jpg` (or `omaview open photo.jpg`) opens a file with the others in its folder to step through. A photo's folder brings its pictures and videos, a song's its songs and videos, and a video's everything, but songs and pictures never mix: an album doesn't show its cover as a track. Several files given at once are the playlist, in that order. A folder (`omaview ~/Pictures`) opens as the grid of its pictures and videos, or of its songs and videos when it holds more songs than pictures, as an album with its cover does.
+`omaview photo.jpg` (or `omaview open photo.jpg`) opens a file with the others in its folder to step through. A photo's folder brings its pictures and videos, a song's its songs and videos, and a video's everything, but songs and pictures never mix: an album doesn't show its cover as a track. Several files given at once are the playlist, in that order. A folder (`omaview ~/Pictures`) opens as the grid of its pictures and videos, or of its songs and videos when it holds more songs than pictures, as an album with its cover does. Pass `--no-overlay-gradients` (or `--overlay-gradients`) to hide or show the top and bottom gradients behind the controls for that window.
 
 These need no display, take `--json`, and exit 0 or 1 with the reason on stderr:
 
@@ -79,6 +79,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 | `Ctrl+M` | Every file in the folder as a grid; the video under the pointer flips through frames from across it |
 | `Ctrl++` `Ctrl+−` | Bigger or smaller tiles in the grid |
 | `Tab` | Show or hide the controls |
+| `G` | Show or hide the overlay gradients |
 | `F` / `Esc` | Fullscreen / leave fullscreen or hide the controls |
 | `I` | What's in the file: streams and chapters, or the camera's details |
 | `Ctrl+C` | Copy the picture as it shows, or the video's frame |
@@ -89,7 +90,7 @@ Click the picture to play or pause, double-click it for fullscreen, and scroll f
 
 ## What it remembers
 
-Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, and the subtitle and audio languages you last picked. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.
+Where you stopped in anything longer than five minutes, so it resumes there (Home starts over), and forgets once you reach the end. The volume, the subtitle and audio languages you last picked, and whether the overlay gradients are shown. They live in `~/.local/state/omaview/positions.json`, keyed by a hash of each file's path, size and time, so the file holds no names.
 
 Subtitles start off unless the film speaks a language other than yours and has subtitles in yours. Files beside the video named after it (`movie.srt`, `movie.en.srt`, `.vtt`, `.ass`) are offered too. Bitmap subtitle tracks (PGS, VobSub) aren't shown, and the info card says so.
 

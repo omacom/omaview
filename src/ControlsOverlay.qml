@@ -19,6 +19,10 @@ Item {
     readonly property bool medium: width >= 720
 
     Rectangle {
+        objectName: "topOverlayGradient"
+        visible: opacity > 0
+        opacity: backend.overlayGradients ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -29,6 +33,10 @@ Item {
         }
     }
     Rectangle {
+        objectName: "bottomOverlayGradient"
+        visible: opacity > 0
+        opacity: backend.overlayGradients ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -48,10 +56,24 @@ Item {
         Text {
             text: backend.title
             color: "white"
+            style: backend.overlayGradients ? Text.Normal : Text.Raised
+            styleColor: Qt.rgba(0, 0, 0, 0.75)
             font.pixelSize: 17
             font.weight: Font.Medium
             elide: Text.ElideRight
             Layout.maximumWidth: overlay.width - 140
+            Rectangle {
+                objectName: "titleBacking"
+                z: -1
+                visible: !backend.overlayGradients && backend.title !== ""
+                anchors.fill: parent
+                anchors.leftMargin: -8
+                anchors.rightMargin: -8
+                anchors.topMargin: -4
+                anchors.bottomMargin: -4
+                radius: Math.min(4, theme.radius)
+                color: Qt.rgba(0, 0, 0, 0.6)
+            }
         }
         Item { Layout.fillWidth: true }
         ControlButton {
@@ -109,7 +131,21 @@ Item {
                 text: qsTr("%1 of %2").arg((backend.playlistIndex + 1).toLocaleString(Qt.locale(), 'f', 0))
                                       .arg(backend.playlistCount.toLocaleString(Qt.locale(), 'f', 0))
                 color: "white"
+                style: backend.overlayGradients ? Text.Normal : Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.75)
                 font.pixelSize: 13
+                Rectangle {
+                    objectName: "counterBacking"
+                    z: -1
+                    visible: !backend.overlayGradients
+                    anchors.fill: parent
+                    anchors.leftMargin: -6
+                    anchors.rightMargin: -6
+                    anchors.topMargin: -4
+                    anchors.bottomMargin: -4
+                    radius: Math.min(4, theme.radius)
+                    color: Qt.rgba(0, 0, 0, 0.6)
+                }
             }
             ControlButton {
                 visible: backend.playlistCount > 1
@@ -123,6 +159,7 @@ Item {
             }
             // The scale, which goes back to fitting the window.
             ControlButton {
+                objectName: "zoomButton"
                 text: overlay.picture && !overlay.picture.fitted
                       ? Math.round(overlay.picture.ratio * 100).toLocaleString(Qt.locale(), 'f', 0) + "%" : qsTr("Fit")
                 onClicked: overlay.picture.fitted ? overlay.picture.actualSize() : overlay.picture.reset()
@@ -194,6 +231,15 @@ Item {
                 Layout.preferredWidth: 90
                 Layout.preferredHeight: 20
                 Rectangle {
+                    objectName: "volumeBacking"
+                    visible: !backend.overlayGradients
+                    anchors.fill: parent
+                    anchors.leftMargin: -3
+                    anchors.rightMargin: -3
+                    radius: Math.min(4, theme.radius)
+                    color: Qt.rgba(0, 0, 0, 0.6)
+                }
+                Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
                     height: 4
@@ -226,8 +272,22 @@ Item {
                 text: backend.duration > 0 ? Format.clock(backend.position) + "  /  " + Format.clock(backend.duration)
                                            : Format.clock(backend.position)
                 color: "white"
+                style: backend.overlayGradients ? Text.Normal : Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.75)
                 font.family: "monospace"
                 font.pixelSize: 13
+                Rectangle {
+                    objectName: "clockBacking"
+                    z: -1
+                    visible: !backend.overlayGradients
+                    anchors.fill: parent
+                    anchors.leftMargin: -6
+                    anchors.rightMargin: -6
+                    anchors.topMargin: -4
+                    anchors.bottomMargin: -4
+                    radius: Math.min(4, theme.radius)
+                    color: Qt.rgba(0, 0, 0, 0.6)
+                }
             }
             Item { Layout.fillWidth: true }
             ControlButton {
@@ -237,6 +297,7 @@ Item {
                 onClicked: backend.toggleLoop()
             }
             ControlButton {
+                objectName: "rateButton"
                 visible: overlay.medium || backend.rate !== 1
                 text: backend.rate.toLocaleString(Qt.locale(), 'f', backend.rate * 4 % 4 === 0 ? 0 : 2) + "×"
                 onClicked: backend.changeRate(backend.rate >= 2 ? -(backend.rate - 1) : 0.25)

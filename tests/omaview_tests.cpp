@@ -665,6 +665,79 @@ private slots:
         QCOMPARE(second.preferences().value("volume").toDouble(), 0.4);
     }
 
+    void overlayGradientsPreferenceAndCliOptions() {
+        // Viewer CLI flags parse with or without "open", and stop at "--".
+        const ViewerArgs plain = parseViewerArgs({"a.jpg", "b.mkv"});
+        QVERIFY(!plain.overlayGradients.has_value());
+        QCOMPARE(plain.files, (QStringList{"a.jpg", "b.mkv"}));
+
+        const ViewerArgs hidden = parseViewerArgs({"open", "--no-overlay-gradients", "a.jpg"});
+        QVERIFY(hidden.overlayGradients.has_value());
+        QCOMPARE(*hidden.overlayGradients, false);
+        QCOMPARE(hidden.files, (QStringList{"a.jpg"}));
+
+        const ViewerArgs shown = parseViewerArgs({"--no-overlay-gradients", "--overlay-gradients", "a.jpg"});
+        QVERIFY(shown.overlayGradients.has_value());
+        QCOMPARE(*shown.overlayGradients, true);
+        QCOMPARE(shown.files, (QStringList{"a.jpg"}));
+
+        const ViewerArgs literal = parseViewerArgs({"--", "--no-overlay-gradients"});
+        QVERIFY(!literal.overlayGradients.has_value());
+        QCOMPARE(literal.files, (QStringList{"--no-overlay-gradients"}));
+
+        // Default is on; toggling remembers the choice in positions.json.
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        {
+            Backend backend(options);
+            QVERIFY(backend.overlayGradients());
+            QSignalSpy changed(&backend, &Backend::overlayGradientsChanged);
+            backend.toggleOverlayGradients();
+            QCOMPARE(changed.count(), 1);
+            QVERIFY(!backend.overlayGradients());
+            backend.flush();
+        }
+        QCOMPARE(Positions(options.positionsPath).preferences().value("overlayGradients").toBool(true), false);
+
+        // A new window remembers the saved choice, and a CLI override changes
+        // only that window without rewriting the saved preference.
+        {
+            Backend remembered(options);
+            QVERIFY(!remembered.overlayGradients());
+            remembered.close();
+        }
+        {
+            Backend::Options overrideOn = options;
+            overrideOn.overlayGradients = true;
+            Backend forcedOn(overrideOn);
+            QVERIFY(forcedOn.overlayGradients());
+            forcedOn.close();
+        }
+        QCOMPARE(Positions(options.positionsPath).preferences().value("overlayGradients").toBool(true), false);
+
+        // A fresh state with a CLI opt-out leaves the saved preference unset.
+        QTemporaryDir fresh;
+        Backend::Options overrideOff = options;
+        overrideOff.positionsPath = fresh.filePath("positions.json");
+        overrideOff.overlayGradients = false;
+        {
+            Backend forcedOff(overrideOff);
+            QVERIFY(!forcedOff.overlayGradients());
+            forcedOff.close();
+        }
+        QVERIFY(Positions(overrideOff.positionsPath).preferences().value("overlayGradients").isUndefined());
+        {
+            Backend::Options clean = options;
+            clean.positionsPath = fresh.filePath("positions.json");
+            Backend defaultAgain(clean);
+            QVERIFY(defaultAgain.overlayGradients());
+            defaultAgain.close();
+        }
+    }
+
     // The command line
 
     void timesParse() {

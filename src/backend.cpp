@@ -147,6 +147,7 @@ Backend::Backend(const Options &options, QObject *parent)
             boostDone();
     });
     m_muted = m_preferences.value("muted").toBool(false);
+    m_overlayGradients = m_options.overlayGradients.value_or(m_preferences.value("overlayGradients").toBool(true));
     m_preferenceTimer.setSingleShot(true);
     m_preferenceTimer.setInterval(500);
     connect(&m_preferenceTimer, &QTimer::timeout, this, &Backend::writePreferences);
@@ -1369,6 +1370,12 @@ void Backend::toggleLoop() {
     if (m_player)
         m_player->setLoops(m_looping ? QMediaPlayer::Infinite : QMediaPlayer::Once);
     emit loopingChanged();
+}
+
+void Backend::toggleOverlayGradients() {
+    m_overlayGradients = !m_overlayGradients;
+    setPreference("overlayGradients", m_overlayGradients);
+    emit overlayGradientsChanged();
 }
 
 void Backend::toggleMute() {

@@ -17,6 +17,14 @@ Item {
     height: expanded ? 28 : 3
 
     Rectangle {
+        objectName: "timelineBacking"
+        anchors.fill: track
+        anchors.margins: timeline.expanded ? -1 : 0
+        radius: timeline.expanded ? 1 : 0
+        color: Qt.rgba(0, 0, 0, 0.6)
+        visible: track.visible && !backend.overlayGradients
+    }
+    Rectangle {
         id: track
         anchors.left: parent.left
         anchors.right: parent.right
@@ -48,6 +56,8 @@ Item {
             height: 14
             radius: 7
             color: theme.accent
+            border.width: !backend.overlayGradients ? 1 : 0
+            border.color: Qt.rgba(0, 0, 0, 0.55)
             x: track.width * timeline.shownFraction - 7
             anchors.verticalCenter: parent.verticalCenter
         }

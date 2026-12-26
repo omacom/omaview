@@ -21,7 +21,9 @@ Rectangle {
     implicitHeight: primary ? 46 : (labelled ? 30 : 36)
     implicitWidth: labelled ? row.implicitWidth + 20 : implicitHeight
     radius: Math.min(4, theme.radius)
-    color: primary ? theme.accent : mouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+    color: primary ? theme.accent
+           : !backend.overlayGradients ? (mouse.containsMouse ? Qt.rgba(0, 0, 0, 0.75) : Qt.rgba(0, 0, 0, 0.6))
+           : mouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: label !== "" ? label : text
     ToolTip.visible: label !== "" && mouse.containsMouse
@@ -33,11 +35,12 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 7
         Icon {
+            objectName: "controlIcon"
             visible: control.icon !== ""
             name: control.icon
             size: control.primary ? 20 : (control.labelled ? 14 : 18)
             color: control.primary ? theme.accentForeground : control.checked ? theme.accent
-                   : control.subtle && !mouse.containsMouse ? "#9a9aa0" : "#e6e6ea"
+                   : control.subtle && !mouse.containsMouse ? (backend.overlayGradients ? "#9a9aa0" : "#d0d0d6") : "#e6e6ea"
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {

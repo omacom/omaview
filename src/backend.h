@@ -15,6 +15,7 @@
 #include <QVideoFrame>
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -66,6 +67,7 @@ class Backend : public QObject {
     // PipeWire's wpctl is at hand to raise the stream past what Qt allows.
     Q_PROPERTY(double maxVolume READ maxVolume CONSTANT)
     Q_PROPERTY(bool looping READ looping NOTIFY loopingChanged)
+    Q_PROPERTY(bool overlayGradients READ overlayGradients NOTIFY overlayGradientsChanged)
     Q_PROPERTY(double rate READ rate NOTIFY rateChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool stopped READ stopped NOTIFY playingChanged)
@@ -95,6 +97,7 @@ public:
         FilePicker *picker = nullptr; // tests answer the dialogs; null is the portal
         bool previews = true;
         int previewDelayMs = 3000;
+        std::optional<bool> overlayGradients; // CLI override when set
     };
 
     explicit Backend(QObject *parent = nullptr);
@@ -127,6 +130,7 @@ public:
     double volume() const { return m_volume; }
     double maxVolume() const { return m_maxVolume; }
     bool looping() const { return m_looping; }
+    bool overlayGradients() const { return m_overlayGradients; }
     bool muted() const { return m_muted; }
     double rate() const { return m_rate; }
     // Translated when read, so a language switch re-renders it.
@@ -179,6 +183,7 @@ public:
     Q_INVOKABLE void toggleMute();
     // Plays the file over and over, and every file after it, until turned off.
     Q_INVOKABLE void toggleLoop();
+    Q_INVOKABLE void toggleOverlayGradients();
     Q_INVOKABLE void cycleSubtitles();
     Q_INVOKABLE void cycleAudio();
     Q_INVOKABLE bool next();
@@ -242,6 +247,7 @@ signals:
     // waiting for a file.
     void nothingToOpen();
     void loopingChanged();
+    void overlayGradientsChanged();
     void rateChanged();
     void errorChanged();
     void subtitleTextChanged();
@@ -367,6 +373,7 @@ private:
     QTimer m_boostTimeout;
     QTimer m_boostTimer;
     bool m_looping = false;
+    bool m_overlayGradients = true;
     bool m_holdPlayback = false;
     bool m_heldBehindGrid = false;
     bool m_muted = false;

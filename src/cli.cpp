@@ -202,7 +202,7 @@ int help(const QStringList &arguments) {
     const QString topic = arguments.value(2);
     if (isCliCommand(topic) && topic != "help")
         return runCli({arguments.value(0), topic, "--help"});
-    print(stdout, "Usage: omaview [open] [files...]\n       omaview <command> [options]\n\n" + cliSummary());
+    print(stdout, "Usage: omaview [open] [options] [files...]\n       omaview <command> [options]\n\n" + cliSummary());
     return 0;
 }
 
@@ -236,11 +236,38 @@ double parseTime(const QString &text) {
 
 QString cliSummary() {
     return "Viewer:\n"
-           "  open [files...]               Show or play, in a window; several files are the playlist\n\n"
+           "  open [options] [files...]      Show or play, in a window; several files are the playlist\n"
+           "    --no-overlay-gradients       Hide the top and bottom gradients behind the controls\n"
+           "    --overlay-gradients          Show the top and bottom gradients behind the controls\n\n"
            "Commands that need no display (omaview help <command> for options):\n"
            "  info <file>                    A video's streams and chapters, or a picture's size and camera\n"
            "  frame <file> --at T -o F.png   The exact frame at a time, as a PNG\n"
            "  skill [install]                Print the skill for coding agents, or install it";
+}
+
+ViewerArgs parseViewerArgs(const QStringList &arguments) {
+    ViewerArgs parsed;
+    int i = 0;
+    if (i < arguments.size() && arguments.at(i) == "open")
+        ++i;
+    bool options = true;
+    for (; i < arguments.size(); ++i) {
+        const QString &arg = arguments.at(i);
+        if (options && arg == "--") {
+            options = false;
+            continue;
+        }
+        if (options && arg == "--no-overlay-gradients") {
+            parsed.overlayGradients = false;
+            continue;
+        }
+        if (options && arg == "--overlay-gradients") {
+            parsed.overlayGradients = true;
+            continue;
+        }
+        parsed.files << arg;
+    }
+    return parsed;
 }
 
 bool isCliCommand(const QString &word) {
