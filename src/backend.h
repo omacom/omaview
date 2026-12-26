@@ -224,6 +224,12 @@ public:
         return m_frame;
     }
 
+    // Software-decoded 32-bit padded RGB frames (bgr0/rgb0/0rgb/0bgr) leave
+    // their unused X byte zero, which Qt Multimedia's shaders write into the
+    // window's alpha channel on Wayland. Returns an opaque copy for those
+    // formats, leaving genuine alpha, YUV, and GPU-backed frames untouched.
+    static QVideoFrame opaqueVideoFrame(const QVideoFrame &frame);
+
 signals:
     void playerReadyChanged();
     void mediaChanged();

@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QVideoSink>
 #include <QtTest>
 
 #include "backend.h"
@@ -839,6 +840,176 @@ private slots:
         QVERIFY(backend.previous());
         QCOMPARE(backend.fileName(), QString("clip.mkv"));
         backend.close();
+    }
+
+    void opaqueRgbVideoFramesFillPaddingByte() {
+        auto makeFrame = [](QVideoFrameFormat::PixelFormat pixelFormat, const QByteArray &pixel) {
+            QVideoFrameFormat format(QSize(4, 2), pixelFormat);
+            QVideoFrame frame(format);
+            if (frame.map(QVideoFrame::WriteOnly)) {
+                for (int y = 0; y < frame.height(); ++y) {
+                    uchar *row = frame.bits(0) + qsizetype(y) * frame.bytesPerLine(0);
+                    for (int x = 0; x < frame.width(); ++x)
+                        for (int c = 0; c < 4; ++c)
+                            row[qsizetype(x) * 4 + c] = uchar(pixel.at(c));
+                }
+                frame.unmap();
+            }
+            frame.setStartTime(12345);
+            frame.setEndTime(56789);
+            frame.setRotation(QtVideo::Rotation::Clockwise90);
+            frame.setMirrored(true);
+            frame.setStreamFrameRate(30.0);
+            frame.setSubtitleText(QStringLiteral("caption"));
+            return frame;
+        };
+
+        auto readPixel = [](QVideoFrame frame, int x, int y) {
+            QByteArray pixel(4, '\0');
+            if (frame.map(QVideoFrame::ReadOnly)) {
+                const uchar *row = frame.bits(0) + qsizetype(y) * frame.bytesPerLine(0);
+                for (int c = 0; c < 4; ++c)
+                    pixel[c] = char(row[qsizetype(x) * 4 + c]);
+                frame.unmap();
+            }
+            return pixel;
+        };
+
+        struct OpaqueCase {
+            QVideoFrameFormat::PixelFormat format;
+            QByteArray input;
+            QByteArray expected;
+        };
+        const OpaqueCase opaqueCases[] = {
+            {QVideoFrameFormat::Format_BGRX8888, QByteArray("\x10\x20\xF0\x00", 4), QByteArray("\x10\x20\xF0\xFF", 4)},
+            {QVideoFrameFormat::Format_RGBX8888, QByteArray("\xF0\x20\x10\x00", 4), QByteArray("\xF0\x20\x10\xFF", 4)},
+            {QVideoFrameFormat::Format_XRGB8888, QByteArray("\x00\xF0\x20\x10", 4), QByteArray("\xFF\xF0\x20\x10", 4)},
+            {QVideoFrameFormat::Format_XBGR8888, QByteArray("\x00\x10\x20\xF0", 4), QByteArray("\xFF\x10\x20\xF0", 4)},
+        };
+        for (const OpaqueCase &tc : opaqueCases) {
+            const QVideoFrame input = makeFrame(tc.format, tc.input);
+            const QVideoFrame fixed = Backend::opaqueVideoFrame(input);
+            QVERIFY(fixed.isValid());
+            QVERIFY(fixed != input);
+            QCOMPARE(fixed.pixelFormat(), tc.format);
+            QCOMPARE(fixed.size(), input.size());
+            QCOMPARE(fixed.startTime(), qint64(12345));
+            QCOMPARE(fixed.endTime(), qint64(56789));
+            QCOMPARE(fixed.rotation(), QtVideo::Rotation::Clockwise90);
+            QCOMPARE(fixed.mirrored(), true);
+            QCOMPARE(fixed.streamFrameRate(), 30.0);
+            QCOMPARE(fixed.subtitleText(), QStringLiteral("caption"));
+            for (int y = 0; y < fixed.height(); ++y)
+                for (int x = 0; x < fixed.width(); ++x)
+                    QCOMPARE(readPixel(fixed, x, y), tc.expected);
+            // Input frame buffer must never be mutated in place.
+            QCOMPARE(readPixel(input, 0, 0), tc.input);
+        }
+
+        // Already-opaque padded RGB frames pass through without copying.
+        const QVideoFrame alreadyOpaque =
+            makeFrame(QVideoFrameFormat::Format_BGRX8888, QByteArray("\x10\x20\xF0\xFF", 4));
+        QVERIFY(Backend::opaqueVideoFrame(alreadyOpaque) == alreadyOpaque);
+
+        // Genuine alpha formats must stay untouched.
+        struct AlphaCase {
+            QVideoFrameFormat::PixelFormat format;
+            QByteArray pixel;
+        };
+        const AlphaCase alphaCases[] = {
+            {QVideoFrameFormat::Format_BGRA8888, QByteArray("\x10\x20\xF0\x00", 4)},
+            {QVideoFrameFormat::Format_BGRA8888, QByteArray("\x10\x20\xF0\x80", 4)},
+            {QVideoFrameFormat::Format_RGBA8888, QByteArray("\xF0\x20\x10\x00", 4)},
+            {QVideoFrameFormat::Format_RGBA8888, QByteArray("\xF0\x20\x10\x80", 4)},
+            {QVideoFrameFormat::Format_ARGB8888, QByteArray("\x00\xF0\x20\x10", 4)},
+            {QVideoFrameFormat::Format_ARGB8888, QByteArray("\x80\xF0\x20\x10", 4)},
+            {QVideoFrameFormat::Format_ABGR8888, QByteArray("\x00\x10\x20\xF0", 4)},
+            {QVideoFrameFormat::Format_ABGR8888, QByteArray("\x80\x10\x20\xF0", 4)},
+        };
+        for (const AlphaCase &tc : alphaCases) {
+            const QVideoFrame input = makeFrame(tc.format, tc.pixel);
+            const QVideoFrame output = Backend::opaqueVideoFrame(input);
+            QVERIFY(output == input);
+            QCOMPARE(readPixel(output, 0, 0), tc.pixel);
+        }
+    }
+
+    void softwareRgb0VideoIsOpaqueAndAlphaStaysTransparent() {
+        const bool hadHwEnv = qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+        const QByteArray savedHwEnv = qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+        struct EnvGuard {
+            bool had;
+            QByteArray saved;
+            ~EnvGuard() {
+                if (had)
+                    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", saved);
+                else
+                    qunsetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+            }
+        } restoreEnv{hadHwEnv, savedHwEnv};
+        qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "");
+
+        QTemporaryDir state;
+        QVERIFY(state.isValid());
+        QVERIFY(ffmpeg(state.path(), {"-f", "lavfi", "-i", "color=c=red:s=64x48:r=25", "-t", "1", "-c:v", "ffv1",
+                                      "-level", "3", "-pix_fmt", "bgr0", "red-bgr0.mkv"}));
+
+        QImage alphaStill(64, 48, QImage::Format_ARGB32);
+        alphaStill.fill(Qt::transparent);
+        for (int y = 0; y < 48; ++y)
+            for (int x = 32; x < 64; ++x)
+                alphaStill.setPixelColor(x, y, QColor(0, 255, 0, 255));
+        QVERIFY(alphaStill.save(state.filePath("alpha.png")));
+        QVERIFY(ffmpeg(state.path(), {"-loop", "1", "-framerate", "25", "-i", "alpha.png", "-t", "1", "-c:v", "ffv1",
+                                      "-level", "3", "-pix_fmt", "bgra", "alpha-bgra.mkv"}));
+
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+
+        {
+            QVideoSink output;
+            Backend backend(options);
+            backend.setVideoSink(&output);
+            backend.open({state.filePath("red-bgr0.mkv")});
+            QTRY_VERIFY_WITH_TIMEOUT(output.videoFrame().isValid(), 10000);
+            QVideoFrame frame = output.videoFrame();
+            const QVideoFrameFormat::PixelFormat format = frame.pixelFormat();
+            QVERIFY2(format == QVideoFrameFormat::Format_BGRX8888 || format == QVideoFrameFormat::Format_RGBX8888,
+                     qPrintable(QVideoFrameFormat::pixelFormatToString(format)));
+            QVERIFY(frame.map(QVideoFrame::ReadOnly));
+            const uchar *row = frame.bits(0) + qsizetype(24) * frame.bytesPerLine(0);
+            const bool rgbOrder = format == QVideoFrameFormat::Format_RGBX8888;
+            const uchar r = row[32 * 4 + (rgbOrder ? 0 : 2)];
+            const uchar g = row[32 * 4 + 1];
+            const uchar b = row[32 * 4 + (rgbOrder ? 2 : 0)];
+            const uchar x = row[32 * 4 + 3];
+            frame.unmap();
+            QCOMPARE(x, uchar(0xFF));
+            QVERIFY(r > 240 && g < 15 && b < 15);
+            backend.close();
+        }
+
+        {
+            QVideoSink output;
+            Backend backend(options);
+            backend.setVideoSink(&output);
+            backend.open({state.filePath("alpha-bgra.mkv")});
+            QTRY_VERIFY_WITH_TIMEOUT(output.videoFrame().isValid(), 10000);
+            QVideoFrame frame = output.videoFrame();
+            const QVideoFrameFormat::PixelFormat format = frame.pixelFormat();
+            QVERIFY2(format == QVideoFrameFormat::Format_BGRA8888 || format == QVideoFrameFormat::Format_RGBA8888,
+                     qPrintable(QVideoFrameFormat::pixelFormatToString(format)));
+            QVERIFY(frame.map(QVideoFrame::ReadOnly));
+            const uchar *row = frame.bits(0) + qsizetype(24) * frame.bytesPerLine(0);
+            const uchar transparentAlpha = row[8 * 4 + 3];
+            const uchar opaqueAlpha = row[48 * 4 + 3];
+            frame.unmap();
+            QCOMPARE(transparentAlpha, uchar(0x00));
+            QCOMPARE(opaqueAlpha, uchar(0xFF));
+            backend.close();
+        }
     }
 
     void mprisAnswersOnItsOwnName() {
