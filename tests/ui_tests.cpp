@@ -23,6 +23,7 @@
 #include "fixtures.h"
 #include "thumbnails.h"
 #include "translator.h"
+#include "windowscale.h"
 
 namespace {
 
@@ -108,6 +109,7 @@ class UiTests : public QObject {
         if (w->engine->rootObjects().isEmpty())
             return w;
         w->window = qobject_cast<QQuickWindow *>(w->engine->rootObjects().first());
+        new WindowScale(w->window);
         w->idle->setWindow(w->window);
         return w;
     }
@@ -582,12 +584,13 @@ private slots:
         // Fitted, they step; a turn swaps its shape and the next file is upright.
         QTest::keyClick(w->window, Qt::Key_Right);
         QCOMPARE(w->backend->fileName(), QString("2-shell.jpg"));
-        QTRY_COMPARE(view->property("naturalWidth").toDouble(), 900.0);
+        const qreal scale = w->window->devicePixelRatio();
+        QTRY_COMPARE(view->property("naturalWidth").toDouble() * scale, 900.0);
         // The window takes each picture's shape, a tall one after a wide one.
         QTRY_COMPARE(qRound(w->window->height() * 900.0 / w->window->width()), 1200);
         QTest::keyClick(w->window, Qt::Key_R);
         QCOMPARE(w->backend->rotation(), 90);
-        QCOMPARE(view->property("turnedWidth").toDouble(), 1200.0);
+        QCOMPARE(view->property("turnedWidth").toDouble() * scale, 1200.0);
         QTRY_COMPARE(qRound(w->window->width() * 900.0 / w->window->height()), 1200);
         QTest::keyClick(w->window, Qt::Key_Tab);
         QTRY_VERIFY(find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
@@ -604,7 +607,7 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_Left);
         QCOMPARE(w->backend->fileName(), QString("3-blink.gif"));
         QTRY_VERIFY(w->backend->animated());
-        QTRY_COMPARE(view->property("naturalWidth").toDouble() * w->window->devicePixelRatio(), 120.0);
+        QTRY_COMPARE(view->property("naturalWidth").toDouble() * scale, 120.0);
         QTest::keyClick(w->window, Qt::Key_Space);
         QVERIFY(view->property("paused").toBool());
         QTest::keyClick(w->window, Qt::Key_Home);

@@ -8,6 +8,7 @@ import "Format.js" as Format
 
 ApplicationWindow {
     id: win
+    property real windowScale: 1
     width: 960
     height: 540
     minimumWidth: 320
@@ -472,6 +473,7 @@ ApplicationWindow {
         // A picture, which never starts the player.
         PictureView {
             id: pictureView
+            pixelRatio: backend.vector ? 1 : win.windowScale
             anchors.fill: parent
             visible: win.picture && backend.error === ""
             animated: backend.animated

@@ -54,6 +54,8 @@ add_executable(ui_tests tests/ui_tests.cpp src/resources.qrc)
 target_link_libraries(ui_tests PRIVATE omaview_core Qt6::Test)
 add_test(NAME ui_tests COMMAND ui_tests)
 set_tests_properties(ui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+add_test(NAME scaled_pictures COMMAND ui_tests actualSizeUsesWholePixels picturesStepZoomAndTurn)
+set_tests_properties(scaled_pictures PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")
 
 # The command line is tested as an agent uses it: the built binary, no display.
 add_test(NAME cli_tests
