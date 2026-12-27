@@ -25,6 +25,7 @@
 #include "thumbnails.h"
 #include "theme.h"
 #include "translator.h"
+#include "windowscale.h"
 
 int main(int argc, char *argv[]) {
     // QGuiApplication aborts without a display before it has seen its
@@ -90,6 +91,7 @@ int main(int argc, char *argv[]) {
         return 1;
 
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    new WindowScale(window);
     idle.setWindow(window);
     // The player's frames share the window's GPU context, set on the render
     // thread as the scene graph starts and stops.

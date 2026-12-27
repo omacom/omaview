@@ -8,6 +8,7 @@ import "Format.js" as Format
 
 ApplicationWindow {
     id: win
+    property real windowScale: 1
     width: 960
     height: 540
     minimumWidth: 320
@@ -191,9 +192,11 @@ ApplicationWindow {
             if (!nextPictureDecoded())
                 return
             const size = backend.pictureSize, turned = backend.rotation % 180 !== 0
-            if (size.width > 0 && size.height > 0)
-                sizeTo(turned ? size.height : size.width, turned ? size.width : size.height)
-            else if (pictureView.ready)
+            if (size.width > 0 && size.height > 0) {
+                const w = Math.ceil(size.width / pictureView.pixelRatio)
+                const h = Math.ceil(size.height / pictureView.pixelRatio)
+                sizeTo(turned ? h : w, turned ? w : h)
+            } else if (pictureView.ready)
                 sizeTo(pictureView.turnedWidth, pictureView.turnedHeight)
         } else if (backend.hasVideo && backend.videoSize.width > 0) {
             sizeTo(backend.videoSize.width, backend.videoSize.height)
@@ -470,6 +473,7 @@ ApplicationWindow {
         // A picture, which never starts the player.
         PictureView {
             id: pictureView
+            pixelRatio: backend.vector ? 1 : win.windowScale
             anchors.fill: parent
             visible: win.picture && backend.error === ""
             animated: backend.animated

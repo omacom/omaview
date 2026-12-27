@@ -28,8 +28,9 @@ Item {
     // The decoded picture's own size, upright by its EXIF orientation. While
     // the next one decodes, the last one stays, at its own size.
     readonly property Item image: loader.item
-    readonly property real naturalWidth: vector ? vectorSize.width : (image ? image.implicitWidth : 0)
-    readonly property real naturalHeight: vector ? vectorSize.height : (image ? image.implicitHeight : 0)
+    required property real pixelRatio
+    readonly property real naturalWidth: vector ? vectorSize.width : (image ? image.sourceSize.width / pixelRatio : 0)
+    readonly property real naturalHeight: vector ? vectorSize.height : (image ? image.sourceSize.height / pixelRatio : 0)
     readonly property bool ready: image !== null && image.status === Image.Ready && naturalWidth > 0 && naturalHeight > 0
     readonly property bool turned: turn % 180 !== 0
     readonly property real turnedWidth: turned ? naturalHeight : naturalWidth
@@ -84,9 +85,19 @@ Item {
         id: frame
         width: view.naturalWidth * view.ratio
         height: view.naturalHeight * view.ratio
-        x: (view.width - width) / 2 + view.panX
-        y: (view.height - height) / 2 + view.panY
+        x: position(view.width / 2 + view.panX, width, view.turnedWidth)
+        y: position(view.height / 2 + view.panY, height, view.turnedHeight)
         rotation: view.turn
+
+        // At actual size a half-pixel margin blends neighbouring pixels.
+        // Snap the edge after rotation, which is about the frame's centre.
+        function position(center, length, turnedLength) {
+            if (view.ratio === 1 && !view.vector) {
+                const edge = center - turnedLength / 2
+                center += Math.round(edge * view.pixelRatio) / view.pixelRatio - edge
+            }
+            return center - length / 2
+        }
 
         // What's see-through shows as a dark checkerboard, so a black logo
         // on a transparent background doesn't vanish into the letterbox.
@@ -121,11 +132,11 @@ Item {
             // as it is zoomed, up to a size any GPU takes. The size is in
             // logical pixels; Qt multiplies it by the screen's ratio itself.
             sourceSize: {
-                if (!view.vector || view.naturalWidth <= 0 || view.naturalHeight <= 0)
+                if (!view.vector || view.vectorSize.width <= 0 || view.vectorSize.height <= 0)
                     return undefined
                 const limit = Math.min(view.ratio,
-                                       8192 / Screen.devicePixelRatio / Math.max(1, view.naturalWidth, view.naturalHeight))
-                return Qt.size(Math.ceil(view.naturalWidth * limit), Math.ceil(view.naturalHeight * limit))
+                                       8192 / Screen.devicePixelRatio / Math.max(1, view.vectorSize.width, view.vectorSize.height))
+                return Qt.size(Math.ceil(view.vectorSize.width * limit), Math.ceil(view.vectorSize.height * limit))
             }
             onStatusChanged: if (status === Image.Error) view.failed()
         }
