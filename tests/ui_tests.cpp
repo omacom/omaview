@@ -497,6 +497,38 @@ private slots:
         close(w);
     }
 
+    void actualSizeUsesWholePixels() {
+        const QString path = m_dir.filePath("odd.png");
+        QImage picture(321, 240, QImage::Format_RGB32);
+        picture.fill(Qt::white);
+        QVERIFY(picture.save(path));
+
+        auto w = open(m_dir.filePath("actual-size"));
+        QVERIFY(w->window);
+        w->window->resize(600, 480);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+        w->backend->open({path});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY(view->property("ready").toBool());
+        QTest::keyClick(w->window, Qt::Key_Plus);
+        QVERIFY(view->property("ratio").toDouble() > 1);
+        QTest::keyClick(w->window, Qt::Key_1);
+        auto *image = view->property("image").value<QQuickItem *>();
+        QVERIFY(image);
+        const qreal scale = w->window->devicePixelRatio();
+        const auto check = [&](QSize size) {
+            const QRectF bounds = image->mapRectToScene(image->boundingRect());
+            QCOMPARE(bounds.size() * scale, QSizeF(size));
+            const QPointF corner = bounds.topLeft() * scale;
+            QCOMPARE(corner, QPointF(corner.toPoint()));
+        };
+        check(picture.size());
+        QTest::keyClick(w->window, Qt::Key_R);
+        check(picture.size().transposed());
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     void picturesStepZoomAndTurn() {
         // A folder of its own, as a camera's: two photos, an animation and a
         // drawing with a see-through background.
@@ -568,9 +600,11 @@ private slots:
         QCOMPARE(w->backend->rotation(), 0);
         QTRY_VERIFY(w->backend->vector() && w->backend->transparent());
         QTRY_VERIFY(view->property("ready").toBool());
+        QCOMPARE(view->property("naturalWidth").toDouble(), 64.0);
         QTest::keyClick(w->window, Qt::Key_Left);
         QCOMPARE(w->backend->fileName(), QString("3-blink.gif"));
         QTRY_VERIFY(w->backend->animated());
+        QTRY_COMPARE(view->property("naturalWidth").toDouble() * w->window->devicePixelRatio(), 120.0);
         QTest::keyClick(w->window, Qt::Key_Space);
         QVERIFY(view->property("paused").toBool());
         QTest::keyClick(w->window, Qt::Key_Home);

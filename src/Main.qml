@@ -191,9 +191,11 @@ ApplicationWindow {
             if (!nextPictureDecoded())
                 return
             const size = backend.pictureSize, turned = backend.rotation % 180 !== 0
-            if (size.width > 0 && size.height > 0)
-                sizeTo(turned ? size.height : size.width, turned ? size.width : size.height)
-            else if (pictureView.ready)
+            if (size.width > 0 && size.height > 0) {
+                const w = Math.ceil(size.width / pictureView.pixelRatio)
+                const h = Math.ceil(size.height / pictureView.pixelRatio)
+                sizeTo(turned ? h : w, turned ? w : h)
+            } else if (pictureView.ready)
                 sizeTo(pictureView.turnedWidth, pictureView.turnedHeight)
         } else if (backend.hasVideo && backend.videoSize.width > 0) {
             sizeTo(backend.videoSize.width, backend.videoSize.height)
