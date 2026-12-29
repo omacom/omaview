@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QHash>
+#include <cmath>
 #include <limits>
 
 namespace exif {
@@ -213,6 +214,15 @@ Tags parse(const QByteArray &tiff) {
         when = text(reader, image, 0x0132);
     tags.taken = QDateTime::fromString(when, "yyyy:MM:dd HH:mm:ss");
     return tags;
+}
+
+QString exposureTime(double seconds, const QLocale &locale) {
+    // From 0.3 s on, a camera counts in tenths, as 0.8 s is no 1/n of a second;
+    // a half and a third stay what they are.
+    const double parts = 1.0 / seconds;
+    if (seconds < 0.29 || (seconds < 0.9 && std::abs(parts - std::round(parts)) < 0.02))
+        return QStringLiteral("1/%1").arg(qRound64(parts));
+    return locale.toString(std::round(seconds * 10) / 10, 'f', QLocale::FloatingPointShortest);
 }
 
 Tags read(const QString &path) {

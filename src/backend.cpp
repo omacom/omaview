@@ -1195,8 +1195,7 @@ void Backend::buildPictureInfo(Row row) {
     row(tr("Lens"), exif.lens);
     QStringList exposure;
     if (exif.exposure > 0)
-        exposure << tr("%1 s").arg(exif.exposure >= 1 ? locale.toString(exif.exposure, 'g', 3)
-                                                      : QString("1/%1").arg(qRound64(1.0 / exif.exposure)));
+        exposure << tr("%1 s").arg(exif::exposureTime(exif.exposure, locale));
     if (exif.aperture > 0)
         exposure << "f/" + locale.toString(exif.aperture, 'f', exif.aperture < 10 ? 1 : 0);
     if (exif.iso > 0)
