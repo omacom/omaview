@@ -424,6 +424,11 @@ private slots:
         exif::Tags onlyFocal35;
         onlyFocal35.focal35 = 35;
         QVERIFY(!onlyFocal35.empty());
+        // Slow shutter speeds, which aren't one part of a second, as the camera showed them.
+        for (const auto &[seconds, shown] : std::initializer_list<std::pair<double, const char *>>{
+                 {1.0 / 8000, "1/8000"}, {0.25, "1/4"}, {1.0 / 3, "1/3"}, {0.4, "0.4"}, {0.5, "1/2"}, {10.0 / 13, "0.8"},
+                 {1, "1"}, {2.5, "2.5"}, {1200, "1200"}})
+            QCOMPARE(exif::exposureTime(seconds), QString(shown));
         // EXIF after 0xFF fill bytes, a standalone marker, a short APP1, and >256 KB of earlier segments.
         QTemporaryDir dir;
         const QString padded = dir.filePath("padded.jpg");

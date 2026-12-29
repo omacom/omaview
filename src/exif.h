@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QLocale>
 #include <QString>
 
 // The few EXIF tags someone asks about a photo: when it was taken, with what,
@@ -30,5 +31,7 @@ struct Tags {
 Tags read(const QString &path);
 // The TIFF structure itself, from its "II" or "MM" header on.
 Tags parse(const QByteArray &tiff);
+// An exposure in seconds as a camera shows it: "1/250", "0.8" or "30".
+QString exposureTime(double seconds, const QLocale &locale = QLocale::c());
 
 }  // namespace exif

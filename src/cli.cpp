@@ -64,8 +64,7 @@ int pictureInfo(const QString &path, bool json) {
         print(stdout, "  Lens      " + exif.lens);
     QStringList exposure;
     if (exif.exposure > 0)
-        exposure << (exif.exposure >= 1 ? QString::number(exif.exposure)
-                                        : QString("1/%1").arg(qRound64(1.0 / exif.exposure))) + " s";
+        exposure << exif::exposureTime(exif.exposure) + " s";
     if (exif.aperture > 0)
         exposure << "f/" + QString::number(exif.aperture);
     if (exif.iso > 0)
