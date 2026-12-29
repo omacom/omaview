@@ -39,9 +39,12 @@ class CommandLineTests(unittest.TestCase):
         cls.directory.cleanup()
 
     def test_help_needs_no_display(self):
-        result = run("--help", home=self.home)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("info <file>", result.stdout)
+        for args in (("--help",), ("-h",), ("open", "--help"), ("open", "-h")):
+            with self.subTest(args=args):
+                result = run(*args, home=self.home)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("omaview [open] [files...]", result.stdout)
+                self.assertIn("info <file>", result.stdout)
 
     def test_info_as_json(self):
         result = run("info", self.clip, "--json", home=self.home)

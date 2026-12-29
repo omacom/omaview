@@ -30,9 +30,12 @@ int main(int argc, char *argv[]) {
     // QGuiApplication aborts without a display before it has seen its
     // arguments, so commands and --help decide that first.
     const QByteArray first = argc > 1 ? QByteArray(argv[1]) : QByteArray();
+    const QByteArray option = first == "open" && argc > 2 ? QByteArray(argv[2]) : first;
+    if (option == "--help" || option == "-h")
+        return runCli({QString::fromLocal8Bit(argv[0]), "help"});
+
     const bool command = isCliCommand(QString::fromLocal8Bit(first));
-    const bool help = first == "--help" || first == "-h";
-    if (command || help)
+    if (command)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
     QGuiApplication app(argc, argv);
@@ -40,8 +43,6 @@ int main(int argc, char *argv[]) {
 
     if (command)
         return runCli(app.arguments());
-    if (help)
-        return runCli({app.arguments().first(), "help"});
 
     // Matches the window to omaview.desktop, so the compositor (Wayland
     // app_id) and the launcher pick up the installed icon. The compiled-in
