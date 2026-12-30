@@ -69,10 +69,29 @@ QList<Sidecar> find(const QString &videoPath) {
     return found;
 }
 
+static QString plainLines(QStringList lines) {
+    // WebVTT and SRT tags (<i>, <v Speaker>, <00:01.000>) and ASS override
+    // blocks ({\...}), but not what a line itself says in <angle brackets>.
+    static const QRegularExpression tags(
+        R"(<(?:/?(?:[bcisuv]|ruby|rt|lang|font)(?:\.[^\s<>]*)?|(?:v|lang|font)(?:\.[^\s<>]*)?\s[^<>]*)"
+        R"(|\d+:\d{2}(?::\d{2})?[.,]\d+)>|\{\\[^{}]*\})",
+        QRegularExpression::CaseInsensitiveOption);
+    for (QString &line : lines) {
+        line.remove(tags).replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&nbsp;", QString(QChar(0xa0))).replace("&amp;", "&");
+        line = line.trimmed();
+    }
+    lines.removeAll(QString());
+    return lines.join('\n');
+}
+
+QString plain(const QString &text) {
+    return plainLines(QString(text).replace('\r', '\n').split('\n', Qt::SkipEmptyParts));
+}
+
 QList<Cue> parseWebVtt(const QString &text) {
     QList<Cue> cues;
     static const QRegularExpression timing(R"(^\s*([\d:.,]+)\s*-->\s*([\d:.,]+))");
-    static const QRegularExpression tags(R"(<[^>]*>|\{\\[^}]*\})");
     const QStringList lines = QString(text).replace("\r\n", "\n").replace('\r', '\n').split('\n');
     for (qsizetype i = 0; i < lines.size(); ++i) {
         const auto match = timing.match(lines.at(i));
@@ -81,12 +100,10 @@ QList<Cue> parseWebVtt(const QString &text) {
         Cue cue;
         cue.start = timestamp(match.captured(1));
         cue.end = timestamp(match.captured(2));
-        QStringList body;
-        for (++i; i < lines.size() && !lines.at(i).trimmed().isEmpty(); ++i)
-            body << QString(lines.at(i)).remove(tags).replace("&lt;", "<").replace("&gt;", ">")
-                        .replace("&nbsp;", QString(QChar(0xa0))).replace("&amp;", "&").trimmed();
-        body.removeAll(QString());
-        cue.text = body.join('\n');
+        const auto start = ++i;
+        while (i < lines.size() && !lines.at(i).trimmed().isEmpty())
+            ++i;
+        cue.text = plainLines(lines.sliced(start, i - start));
         if (cue.start >= 0 && cue.end > cue.start && !cue.text.isEmpty())
             cues << cue;
     }

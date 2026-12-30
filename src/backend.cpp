@@ -360,7 +360,7 @@ void Backend::ensurePlayer() {
         },
         Qt::DirectConnection);
     connect(m_sink, &QVideoSink::subtitleTextChanged, this, [this](const QString &text) {
-        m_embeddedText = text;
+        m_embeddedText = subtitles::plain(text);
         updateSubtitleText();
     });
 

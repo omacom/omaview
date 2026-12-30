@@ -39,6 +39,10 @@ QList<Cue> load(const QString &path, int stream = 0, QString *error = nullptr,
 // style.
 QList<Cue> parseWebVtt(const QString &text);
 
+// Strips subtitle tags and ASS overrides and decodes entities into plain text,
+// preserving line breaks. Shared by parseWebVtt() and Qt's embedded fallback.
+QString plain(const QString &text);
+
 // The text showing at a time, or empty. Cues are sorted by start, and may
 // overlap; overlapping ones are joined.
 QString at(const QList<Cue> &cues, qint64 ms);
