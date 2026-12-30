@@ -817,6 +817,36 @@ private slots:
         backend.close();
     }
 
+    void seekingBackwardWithoutDurationClampsToZero() {
+        QTemporaryDir state;
+        Backend::Options options;
+        options.positionsPath = state.filePath("positions.json");
+        options.audio = false;
+        options.previews = false;
+        Backend backend(options);
+        backend.open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(backend.seekable(), 10000);
+        backend.pause();
+        backend.startOver();
+        QCOMPARE(backend.position(), qint64(0));
+
+        auto *player = backend.findChild<QMediaPlayer *>();
+        QVERIFY(player != nullptr);
+        for (qint64 duration : {0, -1}) {
+            emit player->durationChanged(duration);
+            QCOMPARE(backend.duration(), duration);
+            backend.seekBy(-5000);
+            QCOMPARE(backend.position(), qint64(0));
+            backend.seek(-1000);
+            QCOMPARE(backend.position(), qint64(0));
+            backend.seek(2000);
+            QCOMPARE(backend.position(), qint64(2000));
+            backend.seekBy(-5000);
+            QCOMPARE(backend.position(), qint64(0));
+        }
+        backend.close();
+    }
+
     void severalFilesAreThePlaylist() {
         QTemporaryDir state;
         Backend::Options options;
