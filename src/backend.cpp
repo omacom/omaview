@@ -7,6 +7,8 @@
 #include <QEventLoopLocker>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImageIOHandler>
+#include <QImageReader>
 #include <QJsonObject>
 #include <QLocale>
 #include <QMediaMetaData>
@@ -1562,14 +1564,22 @@ void Backend::print() {
     QPointer<Backend> self(this);
     (void)QtConcurrent::run([self, lp, path, name, rotation] {
         QEventLoopLocker keepRunning;
-        QString file = path, message;
+        QString file, message;
         QTemporaryFile turned(QDir::tempPath() + "/omaview-print-XXXXXX.png");
-        if (rotation != 0) {
+        if (rotation == 0) {
+            QImageReader probe(path);
+            if (probe.canRead() && probe.transformation() == QImageIOHandler::TransformationNone) {
+                const QByteArray format = probe.format().toLower();
+                if (format == "jpeg" || format == "png" || format == "tiff")
+                    file = path;
+            }
+        }
+        if (file.isEmpty()) {
             const QImage image = picture::load(path, rotation, &message);
-            if (image.isNull() || !turned.open() || !image.save(&turned, "PNG"))
-                file.clear();
-            else
+            if (!image.isNull() && turned.open() && image.save(&turned, "PNG"))
                 file = turned.fileName();
+            else if (message.isEmpty())
+                message = tr("Could not make a copy in %1").arg(QDir::tempPath());
             turned.close();
         }
         bool sent = false;

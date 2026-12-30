@@ -19,6 +19,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -568,6 +569,52 @@ private slots:
         QTRY_COMPARE(backend.pictureSize(), QSize(80, 20));
         QCOMPARE(backend.pictureSource().fragment(), QString("r1"));
         backend.close();
+    }
+
+    void printSendsWebPAsPngAndLeavesJpegAsIs() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString script = dir.filePath("lp");
+        QVERIFY(write(script, "#!/bin/sh\nprintf '%s\\n' \"$1\" > \"$0.job\"\n/usr/bin/head -c 8 -- \"$1\" >> \"$0.job\"\n"));
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+
+        QImage rgb(40, 20, QImage::Format_RGB32);
+        rgb.fill(Qt::red);
+        const QString webp = dir.filePath("still.webp"), jpeg = dir.filePath("upright.jpg");
+        QVERIFY(rgb.save(webp, "WEBP"));
+        QVERIFY(writePhoto(jpeg, QSize(40, 20), 1));
+
+        const auto restore = qScopeGuard([path = qgetenv("PATH")] { qputenv("PATH", path); });
+        QVERIFY(qputenv("PATH", dir.path().toUtf8()));
+
+        const struct Case {
+            QString path;
+            int turn;
+            bool original;
+        } cases[] = {{webp, 0, false}, {jpeg, 0, true}, {jpeg, 90, false}, {m_picture, 0, false}};
+        for (const Case &item : cases) {
+            QFile job(script + ".job");
+            job.remove();
+            Backend::Options options;
+            options.positionsPath = dir.filePath("positions.json");
+            options.audio = false;
+            options.previews = false;
+            Backend backend(options);
+            QSignalSpy notices(&backend, &Backend::notice);
+            backend.open({item.path});
+            QTRY_VERIFY(backend.isPicture());
+            QTRY_VERIFY(!backend.pictureSource().isEmpty());
+            if (item.turn)
+                backend.rotate(item.turn);
+            backend.print();
+            QTRY_VERIFY(!notices.isEmpty());
+            const QString notice = notices.first().first().toString();
+            QVERIFY2(notice.startsWith("Sent "), qPrintable(notice));
+            QVERIFY(job.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromUtf8(job.readLine()).trimmed() == item.path, item.original);
+            QCOMPARE(job.read(8) == QByteArray("\x89PNG\r\n\x1a\n", 8), !item.original);
+            backend.close();
+        }
     }
 
     void theTrashTakesAFileAndGivesItBack() {
