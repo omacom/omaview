@@ -776,6 +776,19 @@ private slots:
         QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
         close(w);
     }
+
+    void quitFinishesPendingThumbnailsBeforeProviderDestruction() {
+        const QString clip = m_dir.filePath("quitting.mkv");
+        QVERIFY(QFile::copy(m_clip, clip));
+        std::unique_ptr<QQuickImageResponse> response;
+        ThumbnailProvider provider;
+        response.reset(provider.requestImageResponse("frame/0/1/" + clip, {}));
+        QSignalSpy finished(response.get(), &QQuickImageResponse::finished);
+
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+        QCOMPARE(QCoreApplication::exec(), 0);
+        QCOMPARE(finished.count(), 1);
+    }
 };
 
 QTEST_MAIN(UiTests)

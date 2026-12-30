@@ -16,6 +16,7 @@ public:
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
 
 private:
+    void stop();
     QThreadPool m_pool;
     // Set as it goes, so the ffmpegs it started stop rather than outlive it.
     std::shared_ptr<std::atomic_bool> m_stopping = std::make_shared<std::atomic_bool>(false);

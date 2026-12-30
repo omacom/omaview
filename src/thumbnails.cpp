@@ -1,5 +1,6 @@
 #include "thumbnails.h"
 
+#include <QCoreApplication>
 #include <QImageReader>
 #include <QRunnable>
 #include <QThread>
@@ -49,7 +50,7 @@ public:
     // A tile scrolled away before its turn came: nothing is decoded for it.
     void cancel() override { m_cancelled = true; }
     void run() override {
-        if (m_cancelled) {
+        if (m_cancelled || *m_stopping) {
             emit finished();
             return;
         }
@@ -91,14 +92,19 @@ private:
 
 ThumbnailProvider::ThumbnailProvider() {
     m_pool.setMaxThreadCount(std::max(4, QThread::idealThreadCount()));
+    // Qt Quick keeps the provider alive while a response is outstanding, so the destructor can come too late.
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &ThumbnailProvider::stop);
 }
 
 ThumbnailProvider::~ThumbnailProvider() {
-    // What hasn't started is dropped, and the ffmpegs running are stopped.
-    m_pool.clear();
-    filmstrips().clear();
+    stop();
+}
+
+void ThumbnailProvider::stop() {
     *m_stopping = true;
+    // Queued responses still owe Qt a finished signal. Running posters can still queue strips.
     m_pool.waitForDone();
+    filmstrips().clear();
     filmstrips().waitForDone();
 }
 
