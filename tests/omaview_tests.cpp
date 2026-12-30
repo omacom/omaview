@@ -814,7 +814,16 @@ private slots:
         backend.startOver();
         QCOMPARE(backend.position(), qint64(0));
         QCOMPARE(backend.resumedAt(), qint64(-1));
+
+        // This time let playback advance before pausing.
+        backend.seek(120000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.playing() && backend.position() > 120000, 10000);
+        backend.pause();
+        QTRY_VERIFY(!backend.playing());
+        const qint64 left = backend.position();
         backend.close();
+        backend.close();
+        QCOMPARE(Positions(options.positionsPath).lookup(film), left);
     }
 
     void severalFilesAreThePlaylist() {

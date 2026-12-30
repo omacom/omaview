@@ -378,6 +378,7 @@ private:
     bool m_tracksChosen = false;
     qint64 m_pendingResume = -1;
     qint64 m_resumedAt = -1;
+    bool m_closed = false;
 
     QList<subtitles::Sidecar> m_sidecars;
     QList<SubtitleChoice> m_subtitleChoices;

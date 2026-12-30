@@ -1670,7 +1670,11 @@ void Backend::flush() {
 
 void Backend::close() {
     // Once: the window's closing and the application's quitting both ask,
-    // and stopping the player moves it back to the start.
+    // and stopping the player moves it back to the start. A paused player
+    // reports itself loaded again as it stops, so m_loaded alone can't tell.
+    if (m_closed)
+        return;
+    m_closed = true;
     rememberPosition();
     m_loaded = false;
     m_previews.cancel();
