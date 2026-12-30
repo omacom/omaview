@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFileSystemWatcher>
+#include <QHash>
 #include <QJsonObject>
 #include <QMutex>
 #include <QObject>
@@ -206,9 +207,9 @@ public:
     Q_INVOKABLE bool undoTrash();
     // The window couldn't decode the picture.
     Q_INVOKABLE void pictureFailed();
-    // The window's VideoOutput, once its Loader has made it, and null as it
-    // goes.
+    // The Loader can create a replacement before destroying the old output.
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
+    Q_INVOKABLE void detachVideoSink(QVideoSink *sink);
     // The window's GPU context, from the render thread as the scene graph
     // starts and stops, so decoded frames stay on the GPU.
     void setRhi(QRhi *rhi);
@@ -226,6 +227,7 @@ public:
 
 signals:
     void playerReadyChanged();
+    void videoOutputResetRequested();
     void mediaChanged();
     void metadataChanged();
     void playingChanged();
@@ -273,6 +275,7 @@ private:
     };
 
     void ensurePlayer();
+    void forwardFrame(const QVideoFrame &frame);
     void load(int index);
     void loadPicture(const QString &item);
     void readPicture();
@@ -323,6 +326,8 @@ private:
     QSize m_frameSize;
     QMutex m_outputLock;
     QVideoSink *m_output = nullptr;  // the window's
+    QHash<QVideoFrameFormat::PixelFormat, QVideoFrameFormat> m_outputFormats;
+    QVideoFrame m_waitingFrame;
     QVideoFrame m_pendingFrame;  // latched by Save frame while the dialog is up
     QMutex m_rhiLock;
     QRhi *m_rhi = nullptr;
