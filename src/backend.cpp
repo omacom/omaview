@@ -414,6 +414,13 @@ void Backend::ensurePlayer() {
     emit playerReadyChanged();
 }
 
+// Qt goes by the height when a video doesn't name its colour space.
+static QVideoFrameFormat::ColorSpace colorSpaceOf(const QVideoFrameFormat &format) {
+    if (format.colorSpace() != QVideoFrameFormat::ColorSpace_Undefined)
+        return format.colorSpace();
+    return format.frameHeight() > 576 ? QVideoFrameFormat::ColorSpace_BT709 : QVideoFrameFormat::ColorSpace_BT601;
+}
+
 // Called with m_outputLock held. Qt Quick can reuse the first frame's
 // colour parameters even after switching to another pixel format and back.
 void Backend::forwardFrame(const QVideoFrame &frame) {
@@ -422,7 +429,7 @@ void Backend::forwardFrame(const QVideoFrame &frame) {
         auto &first = m_outputFormats[format.pixelFormat()];
         if (!first.isValid())
             first = format;
-        if (first.colorSpace() == format.colorSpace() && first.colorRange() == format.colorRange()
+        if (colorSpaceOf(first) == colorSpaceOf(format) && first.colorRange() == format.colorRange()
             && first.colorTransfer() == format.colorTransfer() && first.maxLuminance() == format.maxLuminance()) {
             m_output->setVideoFrame(frame);
             return;

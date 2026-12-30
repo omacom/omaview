@@ -236,6 +236,13 @@ private slots:
             QCOMPARE(output()->videoFrame(), next);
         }
 
+        // An SD video and an HD one that don't name their colour space.
+        for (const int height : {576, 720}) {
+            QPointer<QVideoSink> old = output();
+            input->setVideoFrame(QVideoFrame(Format({64, height}, Format::Format_NV12)));
+            QTRY_VERIFY(output() && output() != old);
+        }
+
         QPointer<QVideoSink> old = output();
         format.setColorSpace(Format::ColorSpace_BT709);
         input->setVideoFrame(QVideoFrame(format));
