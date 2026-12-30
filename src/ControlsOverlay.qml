@@ -18,28 +18,41 @@ Item {
     readonly property bool roomy: width >= 900
     readonly property bool medium: width >= 720
 
+    // The fades hug the visible controls and stay clear of each other in short windows.
+    readonly property real topControlsBottom: topControls.y + topControls.height
+    readonly property real bottomControlsTop: bottomControls.y
+    readonly property real fadeTail: Math.min(26, Math.max(0, bottomControlsTop - topControlsBottom) / 2)
+
     Rectangle {
+        objectName: "topFade"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: 120
+        height: Math.max(0, Math.min(overlay.height, overlay.topControlsBottom + overlay.fadeTail))
         gradient: Gradient {
             GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.75) }
+            GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.56) }
+            GradientStop { position: 0.78; color: Qt.rgba(0, 0, 0, 0.18) }
             GradientStop { position: 1; color: "transparent" }
         }
     }
     Rectangle {
+        objectName: "bottomFade"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 200
+        height: Math.max(0, Math.min(overlay.height, overlay.height - overlay.bottomControlsTop + overlay.fadeTail))
         gradient: Gradient {
             GradientStop { position: 0; color: "transparent" }
+            GradientStop { position: 0.2; color: Qt.rgba(0, 0, 0, 0.2) }
+            GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0, 0.58) }
             GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.85) }
         }
     }
 
     RowLayout {
+        id: topControls
+        objectName: "topControls"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -81,6 +94,8 @@ Item {
     }
 
     ColumnLayout {
+        id: bottomControls
+        objectName: "bottomControls"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

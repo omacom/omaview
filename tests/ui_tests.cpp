@@ -655,6 +655,65 @@ private slots:
         close(w);
     }
 
+    void overlayFadesHugTheControls() {
+        const QString dir = m_dir.filePath("fades");
+        QVERIFY(QDir().mkpath(dir));
+        QImage portrait(520, 860, QImage::Format_RGB32);
+        portrait.fill(Qt::white);
+        const QString portraitPath = dir + "/portrait.png";
+        QVERIFY(portrait.save(portraitPath));
+
+        auto w = open(m_dir.filePath("fades-state"));
+        QVERIFY(w->window);
+        w->window->resize(520, 860);
+        QVERIFY(QTest::qWaitForWindowExposed(w->window));
+
+        w->backend->open({portraitPath});
+        auto *view = find<QQuickItem>(w.get(), "pictureView");
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("ready").toBool(), 10000);
+        auto *loader = find<QQuickItem>(w.get(), "overlay");
+        QQuickItem *overlay = nullptr;
+        QTRY_VERIFY((overlay = loader->property("item").value<QQuickItem *>()) != nullptr);
+        auto *topFade = findItem(overlay, "topFade");
+        auto *bottomFade = findItem(overlay, "bottomFade");
+        auto *topControls = findItem(overlay, "topControls");
+        auto *bottomControls = findItem(overlay, "bottomControls");
+        QVERIFY(topFade && bottomFade && topControls && bottomControls);
+
+        QTRY_VERIFY(topControls->height() > 0 && bottomControls->height() > 0);
+        auto checkFades = [&](int width, int height) {
+            w->window->resize(width, height);
+            QTRY_COMPARE(overlay->size(), QSizeF(width, height));
+            const qreal top = topFade->height() - topControls->y() - topControls->height();
+            const qreal bottom = bottomControls->y() - bottomFade->y();
+            QVERIFY(top >= 0 && top <= 30);
+            QVERIFY(bottom >= 0 && bottom <= 30);
+            if (height > 200)
+                QVERIFY(top > 0 && bottom > 0);
+            QVERIFY(topFade->y() + topFade->height() <= bottomFade->y());
+        };
+
+        checkFades(520, 860);
+        const qreal pictureBottomControlsHeight = bottomControls->height();
+        const qreal pictureTopFadeHeight = topFade->height();
+        const qreal pictureBottomFadeHeight = bottomFade->height();
+        QVERIFY(topFade->height() + bottomFade->height() < overlay->height() * 0.25);
+
+        checkFades(1280, 800);
+        QCOMPARE(topFade->height(), pictureTopFadeHeight);
+        QCOMPARE(bottomFade->height(), pictureBottomFadeHeight);
+        checkFades(320, 200);
+
+        w->backend->open({m_clip});
+        QTRY_VERIFY_WITH_TIMEOUT(!w->backend->isPicture() && bottomControls->height() > pictureBottomControlsHeight, 10000);
+        checkFades(1024, 576);
+        QVERIFY(bottomFade->height() > pictureBottomFadeHeight);
+        checkFades(320, 200);
+
+        QVERIFY2(w->warnings.isEmpty(), qPrintable(w->warnings.join('\n')));
+        close(w);
+    }
+
     // With OMAVIEW_README_SHOTS set to a directory, shoots the README's
     // pictures in the real window: a made-up fjord, at a time of day each,
     // with a camera's EXIF, and two films made from it. Run it with
