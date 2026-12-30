@@ -373,7 +373,7 @@ private slots:
     // aliases, so a .wav reported as audio/vnd.wave skips an entry that lists
     // only audio/x-wav and opens in whatever claims the canonical name.
     void desktopEntryClaimsTheTypesItPlays() {
-        QFile entry(OMAVIEW_DESKTOP_FILE);
+        QFile entry(QFINDTESTDATA("../share/omaview.desktop"));
         QVERIFY(entry.open(QIODevice::ReadOnly));
         QStringList claimed;
         for (const QString &line : QString::fromUtf8(entry.readAll()).split('\n'))
@@ -386,10 +386,8 @@ private slots:
                                "video/matroska", "video/vnd.avi"};
         const QMimeDatabase db;
         for (const QMimeType &type : db.allMimeTypes()) {
-            for (const QString &glob : type.globPatterns()) {
-                if (!glob.startsWith("*.") || glob.mid(2).contains('*'))
-                    continue;
-                const QString name = "f" + glob.mid(1);
+            for (const QString &suffix : type.suffixes()) {
+                const QString name = "f." + suffix;
                 const playlist::Kind kind = playlist::kind(name);
                 if (kind != playlist::Kind::Video && kind != playlist::Kind::Audio)
                     continue;
