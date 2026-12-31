@@ -210,7 +210,7 @@ public:
     // goes.
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
     // The window's GPU context, from the render thread as the scene graph
-    // starts and stops, so decoded frames stay on the GPU.
+    // starts and stops, so decoded frames can stay on the same GPU.
     void setRhi(QRhi *rhi);
     // Remembers where the open file was left and stops; the window calls it
     // on close, and the application again as it quits, which does nothing.
@@ -314,6 +314,7 @@ private:
     QString m_language = "en";
 
     QMediaPlayer *m_player = nullptr;
+    bool m_setTextureOverride = false;
     QAudioOutput *m_audio = nullptr;
     QVideoSink *m_sink = nullptr;              // the player's, which forwards
     // Shared with the decoder's thread, which hands frames on. The two locks

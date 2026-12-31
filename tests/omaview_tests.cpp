@@ -36,6 +36,7 @@
 #include "subtitles.h"
 #include "theme.h"
 #include "translator.h"
+#include "videotextures.h"
 
 namespace {
 
@@ -741,6 +742,40 @@ private slots:
     }
 
     // The backend, with the real player and no audio device.
+
+    void onlyCopyFramesBetweenDifferentAmdGpus() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString first = dir.filePath("renderD128");
+        const QString middle = dir.filePath("renderD129");
+        const QString other = dir.filePath("renderD130");
+        const QString drm = dir.filePath("drm");
+        const auto driver = [&](const QString &node, const QString &name) {
+            const QString device = drm + "/" + QFileInfo(node).fileName() + "/device";
+            return QDir().mkpath(device) && QDir().mkpath(dir.filePath(name))
+                   && QFile::link(dir.filePath(name), device + "/driver");
+        };
+        QVERIFY(write(other, {}));
+        QVERIFY(driver(other, "amdgpu"));
+        QVERIFY(!video::needsFrameCopy(other, drm));
+        QVERIFY(write(first, {}));
+        QVERIFY(driver(first, "amdgpu"));
+        QVERIFY(video::needsFrameCopy(other, drm));
+        QVERIFY(!video::needsFrameCopy(first, drm));
+        QVERIFY(!video::needsFrameCopy({}, drm));
+        QVERIFY(!video::needsFrameCopy(other, dir.filePath("missing")));
+        QVERIFY(QFile::remove(drm + "/renderD128/device/driver"));
+        QVERIFY(driver(first, "i915"));
+        QVERIFY(!video::needsFrameCopy(other, drm));
+        QVERIFY(QFile::remove(drm + "/renderD128/device/driver"));
+        QVERIFY(driver(first, "vgem"));
+        QVERIFY(!video::needsFrameCopy(other, drm));
+        QVERIFY(write(middle, {}));
+        QVERIFY(driver(middle, "amdgpu"));
+        QVERIFY(video::needsFrameCopy(other, drm));
+        QVERIFY(QFile::remove(other));
+        QVERIFY(!video::needsFrameCopy(other, drm));
+    }
 
     void tracksFollowTheReadersLanguage() {
         QTemporaryDir state;

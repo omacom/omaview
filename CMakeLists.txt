@@ -9,12 +9,13 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# GuiPrivate is only for the header that hands out a window's wl_surface (see
-# src/inhibit.cpp); nothing links against Qt's private symbols.
+# GuiPrivate is only for the header that hands out the wl_surface and EGL
+# display; nothing links against Qt's private symbols.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 REQUIRED COMPONENTS
   Core Gui GuiPrivate Network Qml Quick QuickControls2 Multimedia DBus Concurrent Test)
 find_package(PkgConfig REQUIRED)
+pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
@@ -37,7 +38,7 @@ add_library(omaview_core STATIC ${omaview_sources} ${idle_header} ${idle_code})
 target_include_directories(omaview_core PUBLIC src ${CMAKE_BINARY_DIR})
 target_link_libraries(omaview_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2
-  Qt6::Multimedia Qt6::DBus Qt6::Concurrent PkgConfig::WAYLAND)
+  Qt6::Multimedia Qt6::DBus Qt6::Concurrent PkgConfig::WAYLAND PkgConfig::EGL)
 target_compile_options(omaview_core PUBLIC $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 
 add_executable(omaview src/main.cpp src/resources.qrc)
