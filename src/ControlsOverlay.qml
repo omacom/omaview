@@ -63,6 +63,15 @@ Item {
             onClicked: backend.copy()
         }
         ControlButton {
+            objectName: "printButton"
+            visible: backend.isPicture
+            subtle: true
+            icon: "print"
+            label: qsTr("Print")
+            shortcut: "Ctrl+P"
+            onClicked: backend.print()
+        }
+        ControlButton {
             visible: backend.canEdit && (backend.isPicture || backend.hasVideo)
             subtle: true
             icon: backend.isPicture ? "edit" : "scissors"

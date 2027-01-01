@@ -560,6 +560,24 @@ private slots:
         QTest::keyClick(w->window, Qt::Key_Tab);
         QTRY_VERIFY(find<QQuickItem>(w.get(), "overlay")->property("item").value<QQuickItem *>());
         shot(w.get(), "11-picture-overlay");
+
+        // The print button hands the picture to lp, here a stand-in, so a test
+        // never reaches a printer.
+        const QString tools = m_dir.filePath("tools"), printed = m_dir.filePath("printed");
+        QVERIFY(QDir().mkpath(tools));
+        QVERIFY(write(tools + "/lp", "#!/bin/sh\necho \"$1\" >> '" + printed.toUtf8() + "'\n"));
+        QVERIFY(QFile::setPermissions(tools + "/lp", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray path = qgetenv("PATH");
+        const auto restorePath = qScopeGuard([&] { qputenv("PATH", path); });
+        qputenv("PATH", tools.toUtf8() + ":" + path);
+        QCOMPARE(QStandardPaths::findExecutable("lp"), tools + "/lp");
+        auto *printButton = findItem(w->window->contentItem(), "printButton");
+        QVERIFY(printButton && printButton->isVisible());
+        QTest::mouseClick(w->window, Qt::LeftButton, Qt::NoModifier,
+                          printButton->mapToScene(QPointF(printButton->width() / 2, printButton->height() / 2)).toPoint());
+        QTRY_COMPARE(findItem(w->window->contentItem(), "levelMessage")->property("text").toString(),
+                     QString("Sent 2-shell.jpg to the printer"));
+        QVERIFY(QFile::exists(printed));
         QTest::keyClick(w->window, Qt::Key_Escape);
 
         // An animation pauses on Space; End and Home go to the last and first.
